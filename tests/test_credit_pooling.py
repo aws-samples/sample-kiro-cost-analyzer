@@ -34,8 +34,8 @@ HEADER = (
 LEGACY_HEADER = HEADER.rsplit(",", 2)[0].replace(",Overage_Enabled", "") + ",Total_Messages"
 
 
-def _row(date, user, credits, tier, overage="true", limit=""):
-    return f"{date},{user},KIRO_IDE,1,{credits},0,0,{overage},arn:p,{tier},5,{limit}"
+def _row(date, user, credits, tier, overage="true", limit="", client="KIRO_IDE", profile="arn:p"):
+    return f"{date},{user},{client},1,{credits},0,0,{overage},{profile},{tier},5,{limit}"
 
 
 @pytest.fixture
@@ -222,3 +222,115 @@ class TestIndividualRecommendations:
         rec = resp["recommendations"][0]
         # 600 individual credits over 6 individual days -> 100/day -> 3000/month.
         assert rec["projectedMonthlyUsage"] == pytest.approx(3000)
+
+
+PERIOD = {"startDate": "2026-04-01", "endDate": "2026-04-30"}
+
+
+def _scan_user(dynamodb):
+    return AnalyticsRepository(TABLE_NAME, dynamodb_resource=dynamodb).scan_user_stats(
+        start_date="2026-04-01", end_date="2026-04-30"
+    )["users"][0]
+
+
+class TestSameDayRowsKeepTheirOwnModel:
+    """One user/day written by several rows (clients/profiles) in any order."""
+
+    PRO = _row("2026-04-01", "m", 100, "PRO", "true", "1000", client="KIRO_IDE", profile="arn:a")
+    POOL = _row("2026-04-01", "m", 40, "POOLING", "false", "999999", client="KIRO_CLI", profile="arn:b")
+
+    @pytest.mark.parametrize("order", [("PRO", "POOL"), ("POOL", "PRO")])
+    @patch.dict(os.environ, {"ANALYTICS_TABLE": TABLE_NAME, "USER_NAMES_TABLE": ""})
+    def test_100_individual_and_40_pooled_in_any_order(self, env, order):
+        dynamodb, writer = env
+        for name in order:  # separate files, as the ETL receives them
+            _ingest(writer, HEADER, [getattr(self, name)])
+        u = _scan_user(dynamodb)
+        assert (u["pooledCredits"], u["individualCredits"], u["totalCredits"]) == (40, 100, 140)
+        assert (u["pooledDaysActive"], u["individualDaysActive"]) == (1, 1)
+        assert u["subscriptionModel"] == "mixed"
+        # The persisted day mixes models: tier/limit/overage are unknown, not guessed.
+        assert u["subscriptionTier"] == "" and u["planAmbiguous"] is True
+        assert u["usageLimit"] is None and u["hasIndividualLimit"] is None
+        assert u["overageEnabled"] is None
+        # Same answer through the API list and the single-user API.
+        api = handle_usage(PERIOD, dynamodb_resource=dynamodb)
+        assert api["summary"]["totalPooledCredits"] == 40
+        assert api["summary"]["totalIndividualCredits"] == 100
+        one = handle_usage({**PERIOD, "userId": "m"}, dynamodb_resource=dynamodb)["users"][0]
+        assert (one["pooledCredits"], one["individualCredits"]) == (40, 100)
+        assert one["usageLimit"] is None and one["hasIndividualLimit"] is None
+
+    @pytest.mark.parametrize("order", [("PRO", "POOL"), ("POOL", "PRO")])
+    @patch.dict(os.environ, {"ANALYTICS_TABLE": TABLE_NAME, "USER_NAMES_TABLE": ""})
+    def test_mixed_day_user_gets_no_recommendation_or_idle_flag(self, env, order):
+        dynamodb, writer = env
+        heavy = _row("2026-04-01", "m", 3000, "PRO", "true", "1000", profile="arn:a")
+        for row in (heavy, self.POOL) if order[0] == "PRO" else (self.POOL, heavy):
+            _ingest(writer, HEADER, [row])
+        resp = handle_get_recommendations(PERIOD, dynamodb_resource=dynamodb, ssm_client=_ssm())
+        assert resp["recommendations"] == [] and resp["inactiveSubscribers"] == []
+        assert resp["pooling"]["ambiguousUsersExcluded"] == 1
+
+    @pytest.mark.parametrize("flip", [False, True])
+    def test_conflicting_limits_and_overage_across_profiles_are_unknown(self, env, flip):
+        dynamodb, writer = env
+        rows = [
+            _row("2026-04-01", "c", 10, "PRO", "true", "500", profile="arn:a"),
+            _row("2026-04-01", "c", 10, "PRO", "false", "1000", profile="arn:b"),
+        ]
+        for row in reversed(rows) if flip else rows:
+            _ingest(writer, HEADER, [row])
+        u = _scan_user(dynamodb)
+        assert u["individualCredits"] == 20 and u["pooledCredits"] == 0
+        assert u["usageLimit"] is None and u["overageEnabled"] is None
+        assert u["planAmbiguous"] is True
+
+    @pytest.mark.parametrize("flip", [False, True])
+    def test_agreeing_profiles_keep_limit_and_overage(self, env, flip):
+        dynamodb, writer = env
+        rows = [
+            _row("2026-04-01", "a", 10, "PRO", "false", "500", client="KIRO_IDE"),
+            _row("2026-04-01", "a", 5, "PRO", "false", "500", client="KIRO_CLI"),
+        ]
+        for row in reversed(rows) if flip else rows:
+            _ingest(writer, HEADER, [row])
+        u = _scan_user(dynamodb)
+        assert u["individualCredits"] == 15 and u["usageLimit"] == 500
+        assert u["overageEnabled"] is False and u["planAmbiguous"] is False
+        assert u["subscriptionTier"] == "PRO" and u["hasIndividualLimit"] is True
+
+    def test_each_row_is_persisted_per_model_not_per_day(self, env):
+        dynamodb, writer = env
+        _ingest(writer, HEADER, [self.POOL, self.PRO])
+        item = dynamodb.Table(TABLE_NAME).get_item(
+            Key={"PK": "USER#m", "SK": "STATS#DAILY#2026-04-01"}
+        )["Item"]
+        assert (item["pooledCredits"], item["individualCredits"], item["totalCredits"]) == (40, 100, 140)
+        assert {int(x) for x in item["pooledUsageLimits"]} == {999999}
+        assert {int(x) for x in item["individualUsageLimits"]} == {1000}
+
+    def test_latest_day_decides_limit_and_a_pure_pool_day_has_no_individual_limit(self, env):
+        dynamodb, writer = env
+        _ingest(writer, HEADER, [
+            self.PRO, self.POOL,
+            _row("2026-04-02", "m", 30, "POOLING", "false", "999999"),
+        ])
+        u = _scan_user(dynamodb)
+        assert u["subscriptionTier"] == "POOLING" and u["planAmbiguous"] is False
+        assert u["usageLimit"] == 999999 and u["hasIndividualLimit"] is False
+        assert (u["pooledCredits"], u["individualCredits"]) == (70, 100)
+
+    def test_history_without_segments_is_not_backfilled_or_reinferred(self, env):
+        dynamodb, writer = env
+        t = dynamodb.Table(TABLE_NAME)
+        # Rows stored before segments existed: only the day's last tier is known.
+        t.put_item(Item={"PK": "USER#old", "SK": "STATS#DAILY#2026-04-01", "totalCredits": 70,
+                         "subscriptionTier": "PRO", "usageLimit": 500})
+        t.put_item(Item={"PK": "USER#old", "SK": "STATS#DAILY#2026-04-02", "totalCredits": 30,
+                         "subscriptionTier": "POOLING"})
+        u = _scan_user(dynamodb)
+        assert (u["individualCredits"], u["pooledCredits"]) == (70, 30)
+        assert u["usageLimit"] is None  # latest day reported none; no look-back
+        stored = t.get_item(Key={"PK": "USER#old", "SK": "STATS#DAILY#2026-04-01"})["Item"]
+        assert "individualCredits" not in stored

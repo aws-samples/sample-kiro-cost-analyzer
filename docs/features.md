@@ -59,17 +59,17 @@ File: screenshots/recommendations.png
 
 Kiro [credit pooling](https://kiro.dev/docs/enterprise/credit-pooling/) replaces per-user allowances with one shared pool. The [CSV report](https://kiro.dev/docs/enterprise/monitor-and-track/user-activity/csv/) marks pooled users with `Subscription_Tier` = `POOLING`.
 
-- **Observed consumption, split by day** — every daily row is classified by its own `Subscription_Tier`. The Overview adds *Individual Plan Credits (observed)* and *Pooled Credits (observed)* cards when pooled usage exists, and `/api/usage` returns `pooledCredits`, `individualCredits` and `subscriptionModel` (`pooling`, `individual`, `mixed`, `unknown`) per user. A user who migrates mid-month keeps each credit once, under the model active that day.
-- **`Usage_Limit`** — stored per day as reported. `999999` means a pool user with no individual limit (`hasIndividualLimit: false`); a missing column or value is unknown (`usageLimit: null`), never `0`.
-- **Recommendations** — pooled users get no upgrade/downgrade and no inactive-subscriber flag, because the pool, not the user, is the spending boundary and an idle pooled seat is not an individual saving. The response reports how many were excluded (`pooling.pooledUsersExcluded`). For users who changed model, only their individual-plan days feed the projection. `Overage_Enabled` is the value Kiro reported.
+- **Observed consumption, split per row** — every ingested row adds its credits to the `pooledCredits` or `individualCredits` attribute of that user/day according to its own `Subscription_Tier`, so rows of one user and day from different clients or profiles never overwrite each other and the result does not depend on file order (100 individual + 40 pooled is always 100/40). The Overview adds *Individual Plan Credits (observed)* and *Pooled Credits (observed)* cards when pooled usage exists, and `/api/usage` returns `pooledCredits`, `individualCredits` and `subscriptionModel` (`pooling`, `individual`, `mixed`, `unknown`) per user. A user who migrates mid-month keeps each credit once, under the model active that day.
+- **`Usage_Limit`** — shown per user in the Users table (EN/PT-BR): the number, *No individual limit (shared pool)* for `999999` (`hasIndividualLimit: false`), or *Unknown* (`usageLimit: null`) when not reported, never `0`. It comes from the user's latest day that reported plan facts. If that day holds several limits, tiers, overage values or both models (other clients/profiles), the value is unknown and the user is `planAmbiguous`; nothing is taken from another day.
+- **Recommendations** — pooled users get no upgrade/downgrade and no inactive-subscriber flag, because the pool, not the user, is the spending boundary and an idle pooled seat is not an individual saving. The response reports how many were excluded (`pooling.pooledUsersExcluded`). Users with an ambiguous latest day are also excluded from both lists (`pooling.ambiguousUsersExcluded`) instead of being guessed. For users who changed model, only their individual-plan days feed the projection. `Overage_Enabled` is the value Kiro reported.
 - **Not provided** — pool balance, seat counts, purchased credits, expiry and consumption forecasts. The CSV does not carry them, so the dashboard does not invent them. Per-model `*_credits` and `unallocated_credits` columns are ignored.
 
 ### Historical coverage and limits
 
 - Data ingested before this change has no `Overage_Enabled` or `Usage_Limit` on its daily rows and is **not reprocessed**. For those rows recommendations keep the previous assumption (a set tier implies overage enabled) until newer rows arrive; `usageLimit` stays unknown.
-- Pooled/individual credits derive from each row's stored tier, so history is split correctly from the day `POOLING` rows were first ingested. Rows without a tier count as individual.
-- A user/day has one tier. If a user changes model within a single day across client files, the last write wins for that day.
-- Re-ingesting a file adds its credits again (existing ETL behavior); the tier, `Overage_Enabled` and `Usage_Limit` attributes are overwritten, not summed.
+- Days ingested before this change have no per-model attributes and are **not backfilled**. Such a day is read as a whole by its stored tier (`POOLING` = pooled, otherwise individual) and gives no limit or overage beyond what was stored. If a mixed day was stored before this change, the split is lost and is not inferred.
+- Rows without a tier count as individual.
+- Re-ingesting a file adds its credits again (existing ETL behavior, unchanged); the per-model tier, limit and overage sets are unions, so they do not grow.
 
 ## User engagement and segmentation
 

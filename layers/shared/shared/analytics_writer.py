@@ -13,6 +13,11 @@ except ImportError:
     from utils.sk_normalizer import normalize_sk_value
 
 
+def _is_pooling(tier: str | None) -> bool:
+    """True for the shared-pool Subscription_Tier (mirrors the backend helper)."""
+    return (tier or "").strip().upper() == "POOLING"
+
+
 _DECIMAL_METRICS = {"totalCredits", "overageCredits", "estimatedCostUsd"}
 
 
@@ -128,10 +133,10 @@ class AnalyticsWriter:
     ) -> None:
         """Accumulate source-present metrics for ``STATS#DAILY#{date}``.
 
-        ``overage_enabled`` and ``usage_limit`` are per-day attributes (SET,
-        not ADD) written only when the source reported them; ``None`` leaves
-        any stored value untouched. ``usage_limit`` 999999 means a shared-pool
-        user with no individual limit.
+        ``overage_enabled`` and ``usage_limit`` are also SET on the day for
+        compatibility (last write wins; readers must not rely on them when
+        segment sets exist). ``None`` means not reported. ``usage_limit``
+        999999 means a shared-pool user with no individual limit.
 
         ``None`` denotes a metric this source does not define; zero remains a
         real value. Tier and client type are unconditionally refreshed when
@@ -149,6 +154,25 @@ class AnalyticsWriter:
             "cacheWriteTokens": cache_write_tokens,
             "estimatedCostUsd": estimated_cost_usd,
         })
+
+        # Per-row segment, order independent: credits and the facts reported
+        # with them (tier, limit, overage) are added to the segment of this
+        # row's own subscription model, so rows for one user/day from other
+        # clients or profiles never overwrite each other. Sets are unions.
+        # Rows ingested before this change have none of these attributes.
+        # Prompt-only rows carry no tier and add no segment.
+        if credits is not None and subscription_tier:
+            seg = "pooled" if _is_pooling(subscription_tier) else "individual"
+            expr_values[":seg_credits"] = Decimal(str(credits))
+            add_clauses.append(f"{seg}Credits :seg_credits")
+            for name, value in (
+                ("Tiers", {subscription_tier}),
+                ("UsageLimits", {Decimal(str(usage_limit))} if usage_limit is not None else None),
+                ("OverageFlags", {str(overage_enabled).lower()} if overage_enabled is not None else None),
+            ):
+                if value:
+                    add_clauses.append(f"{seg}{name} :seg_{name}")
+                    expr_values[f":seg_{name}"] = value
 
         update_parts: list[str] = []
         set_clauses: list[str] = []

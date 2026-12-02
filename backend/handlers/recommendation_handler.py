@@ -194,6 +194,10 @@ def handle_get_recommendations(query_params: dict, dynamodb_resource=None, ssm_c
         # observed usage only and never feeds an individual recommendation.
         if is_pooling_tier(current_tier):
             continue
+        # Latest day mixes models, tiers or overage values (other clients or
+        # profiles): the plan is unknown, so no recommendation is made.
+        if u.get("planAmbiguous"):
+            continue
         # Only days under an individual plan feed the projection, so a user
         # who migrated mid-period neither loses nor double-counts credits.
         # Rows from before pooling support carry no split: fall back to totals.
@@ -261,12 +265,16 @@ def handle_get_recommendations(query_params: dict, dynamodb_resource=None, ssm_c
 
     inactive_inputs: list[InactiveSubscriberInput] = []
     pooled_users = 0
+    ambiguous_users = 0
     for u in lifetime_result.get("users", []):
         user_id = u.get("userId", "")
         current_tier = u.get("subscriptionTier", "")
-        if not current_tier:
-            continue
         if _is_tombstoned(user_id):
+            continue
+        if u.get("planAmbiguous"):
+            ambiguous_users += 1
+            continue
+        if not current_tier:
             continue
         # An idle pooled seat is not an individual saving: skip pooled users.
         if is_pooling_tier(current_tier):
@@ -354,7 +362,10 @@ def handle_get_recommendations(query_params: dict, dynamodb_resource=None, ssm_c
         "inactiveSubscribers": inactive_subscribers_payload,
         "inactiveSummary": inactive_summary,
         # Pooled users are excluded from both lists above.
-        "pooling": {"pooledUsersExcluded": pooled_users},
+        "pooling": {
+            "pooledUsersExcluded": pooled_users,
+            "ambiguousUsersExcluded": ambiguous_users,
+        },
     }
 
 

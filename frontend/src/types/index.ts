@@ -514,7 +514,7 @@ export interface TierRecommendationsResponse {
   period?: RecommendationPeriod;
   inactiveSubscribers?: InactiveSubscriber[];
   inactiveSummary?: InactiveSummary;
-  pooling?: { pooledUsersExcluded: number };
+  pooling?: { pooledUsersExcluded: number; ambiguousUsersExcluded?: number };
 }
 
 export interface TierPricingEntry {

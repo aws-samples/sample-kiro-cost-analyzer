@@ -8,16 +8,16 @@ import boto3
 try:
     from repository.analytics_repository import (
         AnalyticsRepository,
-        has_individual_limit,
-        is_pooling_tier,
-        subscription_model,
+        finalize_user_entry,
+        fold_daily_item,
+        new_user_entry,
     )
 except ImportError:
     from backend.repository.analytics_repository import (
         AnalyticsRepository,
-        has_individual_limit,
-        is_pooling_tier,
-        subscription_model,
+        finalize_user_entry,
+        fold_daily_item,
+        new_user_entry,
     )
 
 
@@ -149,48 +149,15 @@ def _handle_single_user_usage(repo, user_id: str, query_params: dict) -> dict:
             "period": {},
         }
 
-    # Aggregate from daily stats
-    total_credits = 0.0
-    total_overage = 0.0
-    total_messages = 0
-    total_conversations = 0
-    subscription_tier = ""
-    pooled_credits = 0.0
-    pooled_days = 0
-    usage_limit = None
-
+    # Aggregate from daily stats with the same fold as the full scan.
+    user_data = new_user_entry(user_id)
     for stat in daily_stats:
-        total_credits += float(stat.get("totalCredits", 0))
-        total_overage += float(stat.get("overageCredits", 0))
-        total_messages += int(stat.get("totalMessages", 0))
-        total_conversations += int(stat.get("totalConversations", 0))
-        tier = stat.get("subscriptionTier", "")
-        if tier:
-            subscription_tier = tier
-        if is_pooling_tier(tier):
-            pooled_credits += float(stat.get("totalCredits", 0))
-            pooled_days += 1
-        if stat.get("usageLimit") is not None:
-            usage_limit = float(stat["usageLimit"])
-
-    user_data = {
-        "userId": user_id,
-        "totalCredits": round(total_credits, 2),
-        "overageCredits": round(total_overage, 2),
-        "totalMessages": total_messages,
-        "totalConversations": total_conversations,
-        "daysActive": len(daily_stats),
-        "subscriptionTier": subscription_tier,
-        "displayName": "",
-        "userName": "",
-        "pooledCredits": round(pooled_credits, 2),
-        "individualCredits": round(total_credits - pooled_credits, 2),
-        "pooledDaysActive": pooled_days,
-        "individualDaysActive": len(daily_stats) - pooled_days,
-        "usageLimit": usage_limit,
-        "hasIndividualLimit": has_individual_limit(usage_limit),
-    }
-    user_data["subscriptionModel"] = subscription_model(user_data)
+        fold_daily_item(user_data, stat)
+    finalize_user_entry(user_data)
+    user_data["totalCredits"] = round(user_data["totalCredits"], 2)
+    user_data["overageCredits"] = round(user_data["overageCredits"], 2)
+    user_data["pooledCredits"] = round(user_data["pooledCredits"], 2)
+    user_data["individualCredits"] = round(user_data["individualCredits"], 2)
 
     users = [_format_user(user_data)]
 

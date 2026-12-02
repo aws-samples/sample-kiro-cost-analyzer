@@ -112,6 +112,111 @@ def has_individual_limit(usage_limit) -> bool | None:
     return float(usage_limit) != NO_INDIVIDUAL_LIMIT
 
 
+def new_user_entry(user_id: str) -> dict:
+    """Empty per-user aggregate; fill with ``fold_daily_item``, then ``finalize_user_entry``."""
+    return {
+        "userId": user_id,
+        "totalCredits": 0,
+        "overageCredits": 0,
+        "totalMessages": 0,
+        "totalConversations": 0,
+        "totalInteractions": 0,
+        "daysActive": 0,
+        "subscriptionTier": "",
+        "displayName": "",
+        "userName": "",
+        "pooledCredits": 0.0,
+        "individualCredits": 0.0,
+        "pooledDaysActive": 0,
+        "individualDaysActive": 0,
+        "overageEnabled": None,
+        "usageLimit": None,
+        "planAmbiguous": False,
+        "_latestDate": "",
+        "_latestSegs": {},
+    }
+
+
+def _day_segments(item: dict) -> dict[str, dict]:
+    """Split one STATS#DAILY# item into per-subscription-model segments.
+
+    Items written by the current ingestion carry ``pooledCredits`` and/or
+    ``individualCredits`` plus the tier/limit/overage values reported with
+    those credits (sets, so the result does not depend on arrival order).
+    Older items have no segments: the whole day follows the item's tier, which
+    is the only fact stored for them. Nothing is backfilled or inferred.
+    """
+    segs: dict[str, dict] = {}
+
+    def seg(model: str) -> dict:
+        return segs.setdefault(
+            model, {"credits": 0.0, "tiers": set(), "limits": set(), "overage": set()}
+        )
+
+    for model in ("pooled", "individual"):
+        if f"{model}Credits" in item:
+            s = seg(model)
+            s["credits"] = float(item[f"{model}Credits"])
+            s["tiers"] = {str(t).strip().upper() for t in item.get(f"{model}Tiers", ())}
+            s["limits"] = {float(x) for x in item.get(f"{model}UsageLimits", ())}
+            s["overage"] = {str(x) == "true" for x in item.get(f"{model}OverageFlags", ())}
+
+    legacy_credits = float(item.get("totalCredits", 0)) - sum(s["credits"] for s in segs.values())
+    pure_legacy = not segs
+    if pure_legacy or legacy_credits > 0.005:
+        tier = (item.get("subscriptionTier") or "").strip().upper()
+        s = seg("pooled" if is_pooling_tier(tier) else "individual")
+        s["credits"] += max(legacy_credits, 0.0)
+        if pure_legacy:  # a purely legacy day: its scalar facts are all we have
+            if tier:
+                s["tiers"].add(tier)
+            if item.get("usageLimit") is not None:
+                s["limits"].add(float(item["usageLimit"]))
+            if item.get("overageEnabled") is not None:
+                s["overage"].add(bool(item["overageEnabled"]))
+    return segs
+
+
+def fold_daily_item(entry: dict, item: dict) -> None:
+    """Add one STATS#DAILY# item to a user aggregate (each credit counted once)."""
+    item_date = item.get("SK", "").replace("STATS#DAILY#", "")
+    segs = _day_segments(item)
+    for model, s in segs.items():
+        entry[f"{model}Credits"] += s["credits"]
+        entry[f"{model}DaysActive"] += 1
+    entry["totalCredits"] += float(item.get("totalCredits", 0))
+    entry["overageCredits"] += float(item.get("overageCredits", 0))
+    entry["totalMessages"] += int(item.get("totalMessages", 0))
+    entry["totalConversations"] += int(item.get("totalConversations", 0))
+    entry["totalInteractions"] += int(item.get("totalInteractions", 0))
+    entry["daysActive"] += 1
+    has_facts = any(s["tiers"] or s["limits"] or s["overage"] for s in segs.values())
+    if has_facts and item_date >= entry["_latestDate"]:
+        entry["_latestDate"] = item_date
+        entry["_latestSegs"] = segs
+
+
+def finalize_user_entry(entry: dict) -> dict:
+    """Derive tier, limit and overage from the latest day that reported them.
+
+    When that day mixes subscription models, tiers, limits or overage values
+    (other clients/profiles of the same user), the value is unknown (None / "")
+    and ``planAmbiguous`` is set: never guessed, never taken from another day.
+    """
+    segs = entry.pop("_latestSegs")
+    entry.pop("_latestDate")
+    tiers = set().union(*(s["tiers"] for s in segs.values())) if segs else set()
+    limits = set().union(*(s["limits"] for s in segs.values())) if segs else set()
+    overage = set().union(*(s["overage"] for s in segs.values())) if segs else set()
+    entry["subscriptionTier"] = next(iter(tiers)) if len(tiers) == 1 else ""
+    entry["usageLimit"] = next(iter(limits)) if len(limits) == 1 else None
+    entry["overageEnabled"] = next(iter(overage)) if len(overage) == 1 else None
+    entry["planAmbiguous"] = len(segs) > 1 or len(tiers) > 1 or len(overage) > 1
+    entry["subscriptionModel"] = subscription_model(entry)
+    entry["hasIndividualLimit"] = has_individual_limit(entry["usageLimit"])
+    return entry
+
+
 class AnalyticsRepository:
     """Encapsulates all DynamoDB read operations for the Analytics_Table.
 
@@ -529,57 +634,8 @@ class AnalyticsRepository:
                 user_id = pk.replace("USER#", "", 1) if pk.startswith("USER#") else pk
 
                 if user_id not in user_map:
-                    user_map[user_id] = {
-                        "userId": user_id,
-                        "totalCredits": 0,
-                        "overageCredits": 0,
-                        "totalMessages": 0,
-                        "totalConversations": 0,
-                        "totalInteractions": 0,
-                        "daysActive": 0,
-                        "subscriptionTier": "",
-                        "displayName": "",
-                        "userName": "",
-                        "pooledCredits": 0.0,
-                        "individualCredits": 0.0,
-                        "pooledDaysActive": 0,
-                        "individualDaysActive": 0,
-                        "overageEnabled": None,
-                        "usageLimit": None,
-                    }
-
-                entry = user_map[user_id]
-                item_date = item.get("SK", "").replace("STATS#DAILY#", "")
-                # Each day is classified by its own row's tier, so a user who
-                # migrates mid-period contributes every credit exactly once,
-                # to the model that was active that day.
-                day_credits = float(item.get("totalCredits", 0))
-                if is_pooling_tier(item.get("subscriptionTier")):
-                    entry["pooledCredits"] += day_credits
-                    entry["pooledDaysActive"] += 1
-                else:
-                    entry["individualCredits"] += day_credits
-                    entry["individualDaysActive"] += 1
-                # Latest reported value wins; absent stays None (unknown).
-                for field, key in (("overageEnabled", "_ovrDate"), ("usageLimit", "_limDate")):
-                    if field in item and item_date >= entry.get(key, ""):
-                        entry[field] = item[field]
-                        entry[key] = item_date
-                entry["totalCredits"] += day_credits
-                entry["overageCredits"] += float(item.get("overageCredits", 0))
-                entry["totalMessages"] += int(item.get("totalMessages", 0))
-                entry["totalConversations"] += int(item.get("totalConversations", 0))
-                entry["totalInteractions"] += int(item.get("totalInteractions", 0))
-                entry["daysActive"] += 1
-
-                # Always update subscriptionTier to the value from the most
-                # recent daily stat so that tier upgrades are reflected.
-                if item.get("subscriptionTier"):
-                    item_date = item.get("SK", "").replace("STATS#DAILY#", "")
-                    prev_date = entry.get("_latestTierDate", "")
-                    if item_date >= prev_date:
-                        entry["subscriptionTier"] = item["subscriptionTier"]
-                        entry["_latestTierDate"] = item_date
+                    user_map[user_id] = new_user_entry(user_id)
+                fold_daily_item(user_map[user_id], item)
 
             last_evaluated_key = response.get("LastEvaluatedKey")
             if not last_evaluated_key:
@@ -589,13 +645,8 @@ class AnalyticsRepository:
 
         users = list(user_map.values())
 
-        # Remove internal helper field used for tier date tracking
         for u in users:
-            u.pop("_latestTierDate", None)
-            u.pop("_ovrDate", None)
-            u.pop("_limDate", None)
-            u["subscriptionModel"] = subscription_model(u)
-            u["hasIndividualLimit"] = has_individual_limit(u.get("usageLimit"))
+            finalize_user_entry(u)
 
         # Apply subscription_tier filter if provided
         if subscription_tier:
