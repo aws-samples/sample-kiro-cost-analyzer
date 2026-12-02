@@ -3,6 +3,7 @@
 import os
 
 from repository.analytics_repository import AnalyticsRepository
+from shared.categories import CATEGORY_BLOCKED, GUARDRAIL_RULE_UNKNOWN, guardrail_rules_of
 from shared.user_name_resolver import lookup_user_name
 
 
@@ -23,6 +24,22 @@ def _compute_distributions(items, key_field, raw_field):
             "percentage": pct,
         })
     return result
+
+
+def _build_guardrail_blocked(blocked_count: int, rule_items: list[dict]) -> dict:
+    """Blocked total plus one row per rule. Blocked prompts stored before the
+    trace existed have no rule counter, so the remainder is reported as unknown."""
+    rules = [
+        {"rule": i.get("ruleName", GUARDRAIL_RULE_UNKNOWN), "count": int(i.get("count", 0))}
+        for i in rule_items
+        if int(i.get("count", 0)) > 0
+    ]
+    known = sum(r["count"] for r in rules)
+    unknown = max(blocked_count - known, 0)
+    if unknown:
+        rules.append({"rule": GUARDRAIL_RULE_UNKNOWN, "count": unknown})
+    rules.sort(key=lambda r: r["count"], reverse=True)
+    return {"count": max(blocked_count, known), "rules": rules}
 
 
 def handle_user_details(
@@ -62,6 +79,7 @@ def handle_user_details(
 
     # 3b. Category distribution
     category_items = repo.get_user_category_distribution(user_id)
+    rule_items = repo.get_user_guardrail_rule_counts(user_id)
 
     # 4. Recent prompts (newest first, limit 20)
     prompts_result = repo.get_user_prompts(
@@ -134,7 +152,14 @@ def handle_user_details(
     # Build distributions
     model_distribution = _compute_distributions(model_items, "modelId", "rawModelId")
     trigger_distribution = _compute_distributions(trigger_items, "triggerType", "rawTriggerType")
-    category_distribution = _compute_distributions(category_items, "category", "rawCategory")
+    # Guardrail-blocked prompts are a state, not a work category: keep them out
+    # of the category totals/percentages and report them separately.
+    blocked_count = sum(
+        int(i.get("count", 0)) for i in category_items if i.get("rawCategory") == CATEGORY_BLOCKED
+    )
+    work_items = [i for i in category_items if i.get("rawCategory") != CATEGORY_BLOCKED]
+    category_distribution = _compute_distributions(work_items, "category", "rawCategory")
+    guardrail_blocked = _build_guardrail_blocked(blocked_count, rule_items)
 
     # Build recent prompts
     recent_prompts = []
@@ -147,6 +172,7 @@ def handle_user_details(
             "responseLength": int(item.get("responseLength", 0)),
             "requestId": item.get("requestId", ""),
             "category": item.get("category", ""),
+            "guardrailRules": guardrail_rules_of(item),
         })
 
     # Build period
@@ -172,6 +198,7 @@ def handle_user_details(
         "modelDistribution": model_distribution,
         "triggerDistribution": trigger_distribution,
         "categoryDistribution": category_distribution,
+        "guardrailBlocked": guardrail_blocked,
         "recentPrompts": recent_prompts,
         "period": period,
     }

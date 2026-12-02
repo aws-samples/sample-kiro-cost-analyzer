@@ -369,6 +369,21 @@ class AnalyticsRepository:
 
         return self._convert_decimals(items)
 
+    def get_user_guardrail_rule_counts(self, user_id: str) -> list[dict]:
+        """Query STATS#GUARDRAIL# items (blocked-prompt counts per rule)."""
+        key_condition = Key("PK").eq(f"USER#{user_id}") & Key("SK").begins_with(
+            "STATS#GUARDRAIL#"
+        )
+        response = self._table.query(KeyConditionExpression=key_condition)
+        items = response.get("Items", [])
+        while "LastEvaluatedKey" in response:
+            response = self._table.query(
+                KeyConditionExpression=key_condition,
+                ExclusiveStartKey=response["LastEvaluatedKey"],
+            )
+            items.extend(response.get("Items", []))
+        return self._convert_decimals(items)
+
     # ------------------------------------------------------------------
     # 4. User prompts (paginated)
     # ------------------------------------------------------------------

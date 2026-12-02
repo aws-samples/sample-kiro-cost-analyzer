@@ -150,6 +150,17 @@ export interface CategoryDistribution {
   percentage: number;
 }
 
+export interface GuardrailBlockedRule {
+  rule: string;
+  count: number;
+}
+
+/** Prompts blocked by the guardrail: counted apart from work categories. */
+export interface GuardrailBlocked {
+  count: number;
+  rules: GuardrailBlockedRule[];
+}
+
 export interface TriggerDistribution {
   triggerType: string;
   count: number;
@@ -174,6 +185,7 @@ export interface UserDetailResponse {
   modelDistribution: ModelDistribution[];
   triggerDistribution: TriggerDistribution[];
   categoryDistribution: CategoryDistribution[];
+  guardrailBlocked?: GuardrailBlocked;
   period: { startDate?: string; endDate?: string };
 }
 
@@ -223,6 +235,7 @@ export interface PromptMetadata {
   requestId: string;
   timestamp: string;
   category: string;
+  guardrailRules?: string[];
   promptPreview: string;
   modelId: string;
   triggerType: string;
@@ -239,6 +252,7 @@ export interface PromptDetail {
   requestId: string;
   timestamp: string;
   category: string;
+  guardrailRules?: string[];
   modelId: string;
   prompt: string;
   response: string;

@@ -12,6 +12,8 @@ import { useI18n } from '../i18n/useI18n';
 import { get, ApiError } from '../api/client';
 import type { PromptMetadata, PromptsListResponse } from '../types';
 
+import { BLOCKED_CATEGORY, blockedRules, isBlocked, ruleLabel } from '../utils/guardrail';
+
 const SYSTEM_CATEGORIES = ['Empty', 'NOT_CATEGORIZED', 'Classification Error'];
 const PAGE_SIZES = [10, 20, 50];
 const DEFAULT_PAGE_SIZE = 20;
@@ -117,6 +119,7 @@ export default function PromptsTable({ userId, dateRange, onSelectPrompt }: Prom
   const categoryOptions: SelectProps.Options = [
     { value: '__all__', label: t('prompts.filter.category') },
     ...availableCategories.map((cat) => ({ value: cat, label: cat })),
+    { value: BLOCKED_CATEGORY, label: t('guardrail.blocked.label') },
   ];
 
   // Pagination
@@ -215,8 +218,17 @@ export default function PromptsTable({ userId, dateRange, onSelectPrompt }: Prom
           {
             id: 'category',
             header: t('prompts.column.category'),
-            cell: (item) => item.category,
+            cell: (item) => (isBlocked(item.category) ? t('guardrail.blocked.label') : item.category),
             width: 160,
+          },
+          {
+            id: 'guardrailRule',
+            header: t('guardrail.column.rule'),
+            cell: (item) =>
+              blockedRules(item.category, item.guardrailRules)
+                .map((r) => ruleLabel(r, t('guardrail.rule.unknown')))
+                .join(', '),
+            width: 240,
           },
         ]}
         items={pagedItems}

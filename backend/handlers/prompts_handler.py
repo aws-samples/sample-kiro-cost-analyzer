@@ -18,7 +18,7 @@ try:
 except ImportError:
     from backend.repository.analytics_repository import AnalyticsRepository
 
-from shared.categories import SYSTEM_CATEGORIES
+from shared.categories import SYSTEM_CATEGORIES, guardrail_rules_of
 from shared.structured_logger import StructuredLogger
 
 logger = StructuredLogger("prompts-handler")
@@ -212,6 +212,7 @@ def handle_list_prompts(
             "requestId": item.get("requestId", ""),
             "timestamp": item.get("timestamp", ""),
             "category": item.get("category", ""),
+            "guardrailRules": guardrail_rules_of(item),
             "promptPreview": prompt_preview,
             "modelId": item.get("modelId", ""),
             "triggerType": item.get("triggerType", ""),
@@ -383,6 +384,7 @@ def handle_get_prompt_detail(
         "requestId": request_id,
         "timestamp": item.get("timestamp", ""),
         "category": item.get("category", ""),
+        "guardrailRules": guardrail_rules_of(item),
         "modelId": item.get("modelId", ""),
         "prompt": prompt_content,
         "response": response_content,

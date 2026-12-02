@@ -12,6 +12,11 @@ try:
 except ImportError:
     from utils.sk_normalizer import normalize_sk_value
 
+try:
+    from shared.categories import GUARDRAIL_STATS_SK_PREFIX
+except ImportError:
+    from layers.shared.shared.categories import GUARDRAIL_STATS_SK_PREFIX
+
 
 def _is_pooling(tier: str | None) -> bool:
     """True for the shared-pool Subscription_Tier (mirrors the backend helper)."""
@@ -335,6 +340,23 @@ class AnalyticsWriter:
                 ":one": 1,
                 ":raw": raw_category,
             },
+        )
+
+    def increment_guardrail_rule_count(self, user_id: str, rule: str) -> None:
+        """UpdateItem ADD for STATS#GUARDRAIL#{normalizedRule}.
+
+        One call per blocked prompt, keyed by its primary (first) rule, so the
+        counters sum to the number of blocked prompts that carry a rule.
+        Only the rule name is stored, never prompt text.
+        """
+        self._table.update_item(
+            Key={
+                "PK": f"USER#{user_id}",
+                "SK": f"{GUARDRAIL_STATS_SK_PREFIX}{normalize_sk_value(rule)}",
+            },
+            UpdateExpression="ADD #count :one SET ruleName = if_not_exists(ruleName, :rule)",
+            ExpressionAttributeNames={"#count": "count"},
+            ExpressionAttributeValues={":one": 1, ":rule": rule},
         )
 
     # ------------------------------------------------------------------

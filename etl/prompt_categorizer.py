@@ -17,10 +17,15 @@ from collections import defaultdict
 import boto3
 
 try:
-    from shared.categories import CATEGORY_CLASSIFICATION_ERROR, CATEGORY_EMPTY
+    from shared.categories import (
+        CATEGORY_BLOCKED,
+        CATEGORY_CLASSIFICATION_ERROR,
+        CATEGORY_EMPTY,
+    )
 except ImportError:
     # Fallback for local execution outside the Lambda layer
     from layers.shared.shared.categories import (
+        CATEGORY_BLOCKED,
         CATEGORY_CLASSIFICATION_ERROR,
         CATEGORY_EMPTY,
     )
@@ -47,6 +52,58 @@ VALID_CATEGORIES = [
 _CATEGORIES_SET = set(VALID_CATEGORIES)
 
 MAX_PROMPT_LENGTH = 5000
+
+_MAX_RULES = 20
+
+
+def extract_guardrail_rules(response: dict) -> list[str]:
+    """Return the names of the guardrail rules that blocked a request.
+
+    Reads ``response["trace"]["guardrail"]["inputAssessment"]`` and builds
+    labels such as ``CONTENT:PROMPT_ATTACK:HIGH`` or ``TOPIC:InstructionOverride``.
+    Only an allow-list of metadata fields is read (policy, filter/topic/entity
+    type, confidence). The ``match`` fields (matched text) of the word, PII and
+    regex policies are NEVER read, so no prompt text can end up in a label.
+    Returns ``[]`` when the trace is absent or has no blocking entry.
+    """
+    rules: list[str] = []
+    try:
+        assessments = response["trace"]["guardrail"]["inputAssessment"]
+    except (KeyError, TypeError):
+        return rules
+    if not isinstance(assessments, dict):
+        return rules
+
+    def add(label: str) -> None:
+        if label not in rules and len(rules) < _MAX_RULES:
+            rules.append(label)
+
+    for assessment in assessments.values():
+        if not isinstance(assessment, dict):
+            continue
+        for f in (assessment.get("contentPolicy") or {}).get("filters") or []:
+            if f.get("action") == "BLOCKED":
+                add(f"CONTENT:{f.get('type', '?')}:{f.get('confidence', '?')}")
+        for t in (assessment.get("topicPolicy") or {}).get("topics") or []:
+            if t.get("action") == "BLOCKED":
+                add(f"TOPIC:{t.get('name', '?')}")
+        sens = assessment.get("sensitiveInformationPolicy") or {}
+        for e in sens.get("piiEntities") or []:
+            if e.get("action") == "BLOCKED":
+                add(f"PII:{e.get('type', '?')}")
+        for r in sens.get("regexes") or []:
+            if r.get("action") == "BLOCKED":
+                add(f"REGEX:{r.get('name', '?')}")
+        words = assessment.get("wordPolicy") or {}
+        if any(w.get("action") == "BLOCKED" for w in words.get("customWords") or []):
+            add("WORD:custom")
+        for w in words.get("managedWordLists") or []:
+            if w.get("action") == "BLOCKED":
+                add(f"WORD:{w.get('type', '?')}")
+        for g in (assessment.get("contextualGroundingPolicy") or {}).get("filters") or []:
+            if g.get("action") == "BLOCKED":
+                add(f"GROUNDING:{g.get('type', '?')}")
+    return [r[:100] for r in rules]
 
 _FEW_SHOT_S3_KEY = "config/few-shot-examples.json"
 
@@ -248,7 +305,15 @@ class PromptCategorizer:
     # ------------------------------------------------------------------
 
     def categorize(self, prompt_text: str) -> str:
-        """Classify a prompt into one of the predefined categories.
+        """Classify a prompt; see :meth:`categorize_detailed`. Returns the category only."""
+        return self.categorize_detailed(prompt_text)[0]
+
+    def categorize_detailed(self, prompt_text: str) -> tuple[str, list[str]]:
+        """Classify a prompt and report which guardrail rules blocked it.
+
+        Returns ``(category, guardrail_rules)``. ``guardrail_rules`` is empty
+        unless the category is "Blocked by Guardrail" and the trace named
+        the rule(s). Rules are metadata names only (never prompt text).
 
         Args:
             prompt_text: The prompt content to classify.
@@ -259,7 +324,7 @@ class PromptCategorizer:
             "Blocked by Guardrail" if the guardrail intervenes.
         """
         if not prompt_text or not prompt_text.strip():
-            return CATEGORY_EMPTY
+            return CATEGORY_EMPTY, []
 
         truncated = prompt_text[:MAX_PROMPT_LENGTH]
 
@@ -286,7 +351,7 @@ class PromptCategorizer:
                 kwargs["guardrailConfig"] = {
                     "guardrailIdentifier": self._guardrail_id,
                     "guardrailVersion": self._guardrail_version,
-                    "trace": "disabled",
+                    "trace": "enabled",
                 }
 
             response = self._client.converse(**kwargs)
@@ -294,23 +359,25 @@ class PromptCategorizer:
             # Check if guardrail intervened
             stop_reason = response.get("stopReason", "")
             if stop_reason == "guardrail_intervened":
+                rules = extract_guardrail_rules(response)
                 logger.warning(
-                    "Guardrail intervened for prompt categorization"
+                    "Guardrail intervened for prompt categorization: rules=%s",
+                    rules,
                 )
-                return "Blocked by Guardrail"
+                return CATEGORY_BLOCKED, rules
 
             output = (
                 response["output"]["message"]["content"][0]["text"].strip()
             )
 
             if output in _CATEGORIES_SET:
-                return output
+                return output, []
 
             logger.warning(
                 "Amazon Bedrock returned invalid category: %s", output
             )
-            return "Other"
+            return "Other", []
 
         except Exception:
             logger.exception("Error calling Amazon Bedrock for prompt categorization")
-            return CATEGORY_CLASSIFICATION_ERROR
+            return CATEGORY_CLASSIFICATION_ERROR, []

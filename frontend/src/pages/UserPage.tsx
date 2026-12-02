@@ -570,6 +570,7 @@ export default function UserPage() {
             modelDistribution={usageData.modelDistribution}
             triggerDistribution={usageData.triggerDistribution}
             categoryDistribution={usageData.categoryDistribution ?? []}
+            guardrailBlocked={usageData.guardrailBlocked}
             loading={usageLoading}
           />
           {promptHistoryEnabled && isAdmin && userId && (
