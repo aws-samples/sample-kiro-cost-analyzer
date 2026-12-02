@@ -145,6 +145,8 @@ def _day_segments(item: dict) -> dict[str, dict]:
     those credits (sets, so the result does not depend on arrival order).
     Older items have no segments: the whole day follows the item's tier, which
     is the only fact stored for them. Nothing is backfilled or inferred.
+    The first write that changes such a day snapshots its tier and credits
+    (``legacyTier``/``legacyCredits``) atomically, so they stay attributable.
     """
     segs: dict[str, dict] = {}
 
@@ -161,12 +163,21 @@ def _day_segments(item: dict) -> dict[str, dict]:
             s["limits"] = {float(x) for x in item.get(f"{model}UsageLimits", ())}
             s["overage"] = {str(x) == "true" for x in item.get(f"{model}OverageFlags", ())}
 
-    legacy_credits = float(item.get("totalCredits", 0)) - sum(s["credits"] for s in segs.values())
+    snap = "legacyCredits" in item  # first-write snapshot of the pre-segment day
+    if snap:
+        s = seg(
+            "pooled" if is_pooling_tier(str(item.get("legacyTier", ""))) else "individual"
+        )
+        s["credits"] += float(item["legacyCredits"])
+        if item.get("legacyTier"):
+            s["tiers"].add(str(item["legacyTier"]).strip().upper())
+        s["partial"] = True  # its limit/overage were not preserved: unknown, never guessed
+    rest = float(item.get("totalCredits", 0)) - sum(s["credits"] for s in segs.values())
     pure_legacy = not segs
-    if pure_legacy or legacy_credits > 0.005:
+    if pure_legacy or rest > 0.005:
         tier = (item.get("subscriptionTier") or "").strip().upper()
         s = seg("pooled" if is_pooling_tier(tier) else "individual")
-        s["credits"] += max(legacy_credits, 0.0)
+        s["credits"] += max(rest, 0.0)
         if pure_legacy:  # a purely legacy day: its scalar facts are all we have
             if tier:
                 s["tiers"].add(tier)
@@ -212,6 +223,8 @@ def finalize_user_entry(entry: dict) -> dict:
     entry["usageLimit"] = next(iter(limits)) if len(limits) == 1 else None
     entry["overageEnabled"] = next(iter(overage)) if len(overage) == 1 else None
     entry["planAmbiguous"] = len(segs) > 1 or len(tiers) > 1 or len(overage) > 1
+    if entry["planAmbiguous"] or any(s.get("partial") for s in segs.values()):
+        entry["usageLimit"] = entry["overageEnabled"] = None  # never a false limit
     entry["subscriptionModel"] = subscription_model(entry)
     entry["hasIndividualLimit"] = has_individual_limit(entry["usageLimit"])
     return entry

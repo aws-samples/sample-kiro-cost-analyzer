@@ -334,3 +334,66 @@ class TestSameDayRowsKeepTheirOwnModel:
         assert u["usageLimit"] is None  # latest day reported none; no look-back
         stored = t.get_item(Key={"PK": "USER#old", "SK": "STATS#DAILY#2026-04-01"})["Item"]
         assert "individualCredits" not in stored
+
+
+class TestLegacyDayKeepsItsAttributionOnFirstUpdate:
+    """A day stored before segments, then updated the same day."""
+
+    @staticmethod
+    def _put_legacy(dynamodb, tier, total=100):
+        dynamodb.Table(TABLE_NAME).put_item(Item={
+            "PK": "USER#m", "SK": "STATS#DAILY#2026-04-01",
+            "totalCredits": total, "subscriptionTier": tier, "usageLimit": 1000,
+        })
+
+    @pytest.mark.parametrize("old,new,want", [
+        ("PRO", "POOLING", (40, 100)),
+        ("POOLING", "PRO", (100, 40)),
+    ])
+    @patch.dict(os.environ, {"ANALYTICS_TABLE": TABLE_NAME, "USER_NAMES_TABLE": ""})
+    def test_old_tier_and_total_survive_either_direction(self, env, old, new, want):
+        dynamodb, writer = env
+        self._put_legacy(dynamodb, old)
+        _ingest(writer, HEADER, [_row("2026-04-01", "m", 40, new, "false", "999999")])
+        u = _scan_user(dynamodb)
+        assert (u["pooledCredits"], u["individualCredits"]) == want
+        assert u["totalCredits"] == 140
+        # Ambiguous: no false limit, no recommendation, no idle flag.
+        assert u["planAmbiguous"] is True and u["usageLimit"] is None
+        resp = handle_get_recommendations(PERIOD, dynamodb_resource=dynamodb, ssm_client=_ssm())
+        assert resp["recommendations"] == [] and resp["inactiveSubscribers"] == []
+        api = handle_usage({**PERIOD, "userId": "m"}, dynamodb_resource=dynamodb)["users"][0]
+        assert (api["pooledCredits"], api["individualCredits"]) == want
+        assert api["usageLimit"] is None
+
+    @patch.dict(os.environ, {"ANALYTICS_TABLE": TABLE_NAME, "USER_NAMES_TABLE": ""})
+    def test_same_tier_and_many_later_writes_are_counted_once(self, env):
+        dynamodb, writer = env
+        self._put_legacy(dynamodb, "PRO")
+        for credits in (10, 20, 30):
+            _ingest(writer, HEADER, [_row("2026-04-01", "m", credits, "PRO", "true", "1000")])
+        item = dynamodb.Table(TABLE_NAME).get_item(
+            Key={"PK": "USER#m", "SK": "STATS#DAILY#2026-04-01"})["Item"]
+        assert (item["legacyCredits"], item["legacyTier"]) == (100, "PRO")  # taken once
+        u = _scan_user(dynamodb)
+        assert (u["individualCredits"], u["pooledCredits"], u["totalCredits"]) == (160, 0, 160)
+        assert u["planAmbiguous"] is False and u["subscriptionTier"] == "PRO"
+
+    @patch.dict(os.environ, {"ANALYTICS_TABLE": TABLE_NAME, "USER_NAMES_TABLE": ""})
+    def test_later_writes_after_a_mixed_first_update_keep_the_split(self, env):
+        dynamodb, writer = env
+        self._put_legacy(dynamodb, "PRO")
+        for tier, limit in (("POOLING", "999999"), ("PRO", "1000"), ("POOLING", "999999")):
+            _ingest(writer, HEADER, [_row("2026-04-01", "m", 5, tier, "false", limit)])
+        u = _scan_user(dynamodb)
+        assert (u["pooledCredits"], u["individualCredits"], u["totalCredits"]) == (10, 105, 115)
+
+    def test_day_without_stored_tier_or_new_day_is_not_snapshotted(self, env):
+        dynamodb, writer = env
+        t = dynamodb.Table(TABLE_NAME)
+        t.put_item(Item={"PK": "USER#a", "SK": "STATS#DAILY#2026-04-01", "totalCredits": 7})
+        writer.increment_daily_stats("a", "2026-04-01", 3, 0, 1, 1, 1, "PRO")
+        writer.increment_daily_stats("b", "2026-04-01", 3, 0, 1, 1, 1, "PRO")
+        for uid in "ab":
+            item = t.get_item(Key={"PK": f"USER#{uid}", "SK": "STATS#DAILY#2026-04-01"})["Item"]
+            assert "legacyCredits" not in item

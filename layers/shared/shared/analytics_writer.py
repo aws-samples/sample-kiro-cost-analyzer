@@ -196,14 +196,48 @@ class AnalyticsWriter:
         if not update_parts:
             return
 
-        self._table.update_item(
-            Key={
-                "PK": f"USER#{user_id}",
-                "SK": f"STATS#DAILY#{date}",
-            },
-            UpdateExpression=" ".join(update_parts),
-            ExpressionAttributeValues=expr_values,
+        key = {"PK": f"USER#{user_id}", "SK": f"STATS#DAILY#{date}"}
+        if not subscription_tier:
+            self._table.update_item(
+                Key=key,
+                UpdateExpression=" ".join(update_parts),
+                ExpressionAttributeValues=expr_values,
+            )
+            return
+
+        # A day stored before segments has only a scalar tier and a total. The
+        # first write that changes its tier copies both (their pre-update
+        # values) in the same UpdateItem, so concurrent writers cannot lose
+        # them. Conditions pick the one writer that sees that state; others
+        # (new item, already snapshotted/segmented, no stored tier) write plain.
+        legacy = (
+            "attribute_exists(totalCredits) AND attribute_exists(subscriptionTier) "
+            "AND attribute_not_exists(legacyCredits) "
+            "AND attribute_not_exists(pooledCredits) AND attribute_not_exists(individualCredits)"
         )
+        snap_set = "legacyTier = subscriptionTier, legacyCredits = totalCredits"
+        snap_parts = [
+            p.replace("SET ", f"SET {snap_set}, ", 1) if p.startswith("SET ") else p
+            for p in update_parts
+        ]
+        plain = " ".join(update_parts)
+        attempts = (
+            (" ".join(snap_parts), legacy),
+            (plain, f"NOT ({legacy})"),
+        )
+        for _ in range(3):  # state can change between the two attempts
+            for expression, condition in attempts:
+                try:
+                    self._table.update_item(
+                        Key=key,
+                        UpdateExpression=expression,
+                        ConditionExpression=condition,
+                        ExpressionAttributeValues=expr_values,
+                    )
+                    return
+                except self._table.meta.client.exceptions.ConditionalCheckFailedException:
+                    continue
+        raise RuntimeError(f"daily stats update kept racing for {key['PK']} {key['SK']}")
 
     # ------------------------------------------------------------------
     # Model distribution (UpdateItem ADD + SET if_not_exists)

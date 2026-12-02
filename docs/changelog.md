@@ -9,6 +9,7 @@
 - **Ingestion** — `Usage_Limit` is parsed (999999 = no individual limit, absent = unknown) and stored with the reported `Overage_Enabled` on each daily row. No schema change; existing rows are not reprocessed.
 - **Aggregation** — per-user and summary pooled vs individual observed credits. Ingestion adds each row's credits and its tier/limit/overage to the per-model attributes of the user/day (`pooledCredits`, `individualCredits`, `*Tiers`, `*UsageLimits`, `*OverageFlags`), so same-day migrations and rows from several clients/profiles are order independent. Ambiguous plan facts are unknown, not guessed.
 - **Recommendations** — `POOLING` users are excluded from tier recommendations and inactive-subscriber savings; individual projections use individual-plan days and the real `Overage_Enabled` (legacy rows keep the old assumption).
+- **Legacy day + same-day row** — the first update of a pre-segment day snapshots its tier and total atomically (`legacyTier`/`legacyCredits`); no backfill or reprocessing.
 - **UI/API** — EN/PT-BR cards, note and a per-user *Usage Limit* column (number, no individual limit, unknown); no pool balance, seats or forecasts. See [Credit pooling](features.md#credit-pooling) for historical limits.
 
 ## v3.9.1 — ETL source adapters and complete RecordStatus aggregation (2026-09-14)
