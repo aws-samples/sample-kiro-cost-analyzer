@@ -8,6 +8,7 @@ This document walks through the Kiro Cost Analyzer feature set with screenshots.
 
 - [Dashboard and analytics](#dashboard-and-analytics)
 - [Tier optimization](#tier-optimization)
+- [Credit pooling](#credit-pooling)
 - [User engagement and segmentation](#user-engagement-and-segmentation)
 - [AI-powered analysis](#ai-powered-analysis)
 - [Internationalization and UX](#internationalization-and-ux)
@@ -53,6 +54,22 @@ SCREENSHOT — tier optimization recommendations
 File: screenshots/recommendations.png
 -->
 ![Tier optimization recommendations tab. A summary card displays total recommended changes, projected annual savings, and users analyzed. Below it, a table lists per-user recommendations with current tier, recommended tier, projected monthly cost delta, and a colored badge marking each row as upgrade, downgrade, or optimal.](screenshots/recommendations.png)
+
+## Credit pooling
+
+Kiro [credit pooling](https://kiro.dev/docs/enterprise/credit-pooling/) replaces per-user allowances with one shared pool. The [CSV report](https://kiro.dev/docs/enterprise/monitor-and-track/user-activity/csv/) marks pooled users with `Subscription_Tier` = `POOLING`.
+
+- **Observed consumption, split by day** — every daily row is classified by its own `Subscription_Tier`. The Overview adds *Individual Plan Credits (observed)* and *Pooled Credits (observed)* cards when pooled usage exists, and `/api/usage` returns `pooledCredits`, `individualCredits` and `subscriptionModel` (`pooling`, `individual`, `mixed`, `unknown`) per user. A user who migrates mid-month keeps each credit once, under the model active that day.
+- **`Usage_Limit`** — stored per day as reported. `999999` means a pool user with no individual limit (`hasIndividualLimit: false`); a missing column or value is unknown (`usageLimit: null`), never `0`.
+- **Recommendations** — pooled users get no upgrade/downgrade and no inactive-subscriber flag, because the pool, not the user, is the spending boundary and an idle pooled seat is not an individual saving. The response reports how many were excluded (`pooling.pooledUsersExcluded`). For users who changed model, only their individual-plan days feed the projection. `Overage_Enabled` is the value Kiro reported.
+- **Not provided** — pool balance, seat counts, purchased credits, expiry and consumption forecasts. The CSV does not carry them, so the dashboard does not invent them. Per-model `*_credits` and `unallocated_credits` columns are ignored.
+
+### Historical coverage and limits
+
+- Data ingested before this change has no `Overage_Enabled` or `Usage_Limit` on its daily rows and is **not reprocessed**. For those rows recommendations keep the previous assumption (a set tier implies overage enabled) until newer rows arrive; `usageLimit` stays unknown.
+- Pooled/individual credits derive from each row's stored tier, so history is split correctly from the day `POOLING` rows were first ingested. Rows without a tier count as individual.
+- A user/day has one tier. If a user changes model within a single day across client files, the last write wins for that day.
+- Re-ingesting a file adds its credits again (existing ETL behavior); the tier, `Overage_Enabled` and `Usage_Limit` attributes are overwritten, not summed.
 
 ## User engagement and segmentation
 

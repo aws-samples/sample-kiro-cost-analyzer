@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+### Feature — credit pooling compatibility
+
+- **Ingestion** — `Usage_Limit` is parsed (999999 = no individual limit, absent = unknown) and stored with the reported `Overage_Enabled` on each daily row. No schema change; existing rows are not reprocessed.
+- **Aggregation** — per-user and summary pooled vs individual observed credits, classified per day by `Subscription_Tier`, so mid-period migrations count each credit once.
+- **Recommendations** — `POOLING` users are excluded from tier recommendations and inactive-subscriber savings; individual projections use individual-plan days and the real `Overage_Enabled` (legacy rows keep the old assumption).
+- **UI/API** — EN/PT-BR cards and note; no pool balance, seats or forecasts. See [Credit pooling](features.md#credit-pooling) for historical limits.
+
 ## v3.9.1 — ETL source adapters and complete RecordStatus aggregation (2026-09-14)
 
 ### Refactor — extensible ETL source adapters (#55)

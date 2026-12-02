@@ -14,12 +14,21 @@ export interface UserUsage {
    *  Surfaced only by the historical Users tab; actionable views
    *  (Recommendations, Inactive subscribers) filter these out. */
   tombstoned?: boolean;
+  /** Observed consumption split by the plan model active on each day. */
+  pooledCredits?: number;
+  individualCredits?: number;
+  subscriptionModel?: 'pooling' | 'individual' | 'mixed' | 'unknown';
+  /** Usage_Limit as reported; 999999 = no individual limit, null = unknown. */
+  usageLimit?: number | null;
+  hasIndividualLimit?: boolean | null;
 }
 
 export interface UsageSummary {
   totalUsers: number;
   totalCredits: number;
   totalOverageCredits: number;
+  totalPooledCredits?: number;
+  totalIndividualCredits?: number;
   averageCreditsPerUser: number;
 }
 
@@ -505,6 +514,7 @@ export interface TierRecommendationsResponse {
   period?: RecommendationPeriod;
   inactiveSubscribers?: InactiveSubscriber[];
   inactiveSummary?: InactiveSummary;
+  pooling?: { pooledUsersExcluded: number };
 }
 
 export interface TierPricingEntry {

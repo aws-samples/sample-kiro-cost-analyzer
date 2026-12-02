@@ -47,6 +47,17 @@ def _coerce_bilingual_insights(raw) -> dict:
     return {"en": [], "pt-BR": []}
 
 
+# Subscription_Tier value Kiro writes for users drawing from a shared credit pool.
+POOLING_TIER = "POOLING"
+# Usage_Limit value for a shared-pool user with no individual limit.
+NO_INDIVIDUAL_LIMIT = 999999
+
+
+def is_pooling_tier(tier: str | None) -> bool:
+    """True when ``tier`` is the shared-pool tier (case-insensitive)."""
+    return (tier or "").strip().upper() == POOLING_TIER
+
+
 def aggregate_user_summary(users: list[dict]) -> dict:
     """Aggregate the usage summary over an entire (already filtered) user list.
 
@@ -60,21 +71,45 @@ def aggregate_user_summary(users: list[dict]) -> dict:
             ``overageCredits`` (missing values default to 0).
 
     Returns:
-        Dict with ``totalUsers``, ``totalCredits``, ``totalOverageCredits``
+        Dict with ``totalUsers``, ``totalCredits``, ``totalOverageCredits``,
+        ``totalPooledCredits``, ``totalIndividualCredits``
         and ``averageCreditsPerUser`` (rounded to 2 decimals; 0 when there
         are no users).
     """
     total_users = len(users)
     total_credits = round(sum(float(u.get("totalCredits", 0)) for u in users), 2)
     total_overage = round(sum(float(u.get("overageCredits", 0)) for u in users), 2)
+    # Observed consumption split by the tier of each day's row. Pooled credits
+    # are consumption from a shared pool, not an individual allowance.
+    pooled = round(sum(float(u.get("pooledCredits", 0)) for u in users), 2)
     return {
         "totalUsers": total_users,
         "totalCredits": total_credits,
         "totalOverageCredits": total_overage,
+        "totalPooledCredits": pooled,
+        "totalIndividualCredits": round(total_credits - pooled, 2),
         "averageCreditsPerUser": (
             round(total_credits / total_users, 2) if total_users > 0 else 0
         ),
     }
+
+
+def subscription_model(user: dict) -> str:
+    """Classify a user's window as pooling, individual, mixed or unknown."""
+    pooled = user.get("pooledDaysActive", 0) > 0
+    individual = user.get("individualDaysActive", 0) > 0
+    if pooled and individual:
+        return "mixed"
+    if pooled:
+        return "pooling"
+    return "individual" if individual else "unknown"
+
+
+def has_individual_limit(usage_limit) -> bool | None:
+    """None = Usage_Limit never reported; False = 999999 (no individual limit)."""
+    if usage_limit is None:
+        return None
+    return float(usage_limit) != NO_INDIVIDUAL_LIMIT
 
 
 class AnalyticsRepository:
@@ -505,10 +540,32 @@ class AnalyticsRepository:
                         "subscriptionTier": "",
                         "displayName": "",
                         "userName": "",
+                        "pooledCredits": 0.0,
+                        "individualCredits": 0.0,
+                        "pooledDaysActive": 0,
+                        "individualDaysActive": 0,
+                        "overageEnabled": None,
+                        "usageLimit": None,
                     }
 
                 entry = user_map[user_id]
-                entry["totalCredits"] += float(item.get("totalCredits", 0))
+                item_date = item.get("SK", "").replace("STATS#DAILY#", "")
+                # Each day is classified by its own row's tier, so a user who
+                # migrates mid-period contributes every credit exactly once,
+                # to the model that was active that day.
+                day_credits = float(item.get("totalCredits", 0))
+                if is_pooling_tier(item.get("subscriptionTier")):
+                    entry["pooledCredits"] += day_credits
+                    entry["pooledDaysActive"] += 1
+                else:
+                    entry["individualCredits"] += day_credits
+                    entry["individualDaysActive"] += 1
+                # Latest reported value wins; absent stays None (unknown).
+                for field, key in (("overageEnabled", "_ovrDate"), ("usageLimit", "_limDate")):
+                    if field in item and item_date >= entry.get(key, ""):
+                        entry[field] = item[field]
+                        entry[key] = item_date
+                entry["totalCredits"] += day_credits
                 entry["overageCredits"] += float(item.get("overageCredits", 0))
                 entry["totalMessages"] += int(item.get("totalMessages", 0))
                 entry["totalConversations"] += int(item.get("totalConversations", 0))
@@ -535,6 +592,10 @@ class AnalyticsRepository:
         # Remove internal helper field used for tier date tracking
         for u in users:
             u.pop("_latestTierDate", None)
+            u.pop("_ovrDate", None)
+            u.pop("_limDate", None)
+            u["subscriptionModel"] = subscription_model(u)
+            u["hasIndividualLimit"] = has_individual_limit(u.get("usageLimit"))
 
         # Apply subscription_tier filter if provided
         if subscription_tier:

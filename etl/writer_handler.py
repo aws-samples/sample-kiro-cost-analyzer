@@ -148,6 +148,8 @@ def _write_activity_record(writer: AnalyticsWriter, record: dict, logger: Struct
         cache_read_tokens=cache_read_tokens,
         cache_write_tokens=cache_write_tokens,
         estimated_cost_usd=estimated_cost_usd,
+        overage_enabled=record.get("overageEnabled"),
+        usage_limit=record.get("usageLimit"),
     )
 
     writer.increment_global_daily_stats(

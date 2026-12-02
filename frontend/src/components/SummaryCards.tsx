@@ -25,6 +25,9 @@ export default function SummaryCards({ summary, loading }: SummaryCardsProps) {
     return <SkeletonLoader variant="cards" count={4} columns={4} />;
   }
 
+  // Shown only when the API reports pooled consumption; observed credits only.
+  const showPooling = !!summary && (summary.totalPooledCredits ?? 0) > 0;
+
   return (
     <Container header={<Header>{t('dashboard.summary.title')}</Header>}>
       <KeyValuePairs
@@ -46,6 +49,18 @@ export default function SummaryCards({ summary, loading }: SummaryCardsProps) {
             label: t('dashboard.summary.averagePerUser'),
             value: <Box variant="awsui-value-large">{summary ? nowrap(fmt(summary.averageCreditsPerUser)) : '—'}</Box>,
           },
+          ...(showPooling
+            ? [
+                {
+                  label: t('dashboard.summary.totalIndividualCredits'),
+                  value: <Box variant="awsui-value-large">{nowrap(fmt(summary.totalIndividualCredits ?? 0))}</Box>,
+                },
+                {
+                  label: t('dashboard.summary.totalPooledCredits'),
+                  value: <Box variant="awsui-value-large">{nowrap(fmt(summary.totalPooledCredits ?? 0))}</Box>,
+                },
+              ]
+            : []),
         ]}
       />
     </Container>

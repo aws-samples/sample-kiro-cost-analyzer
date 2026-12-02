@@ -231,6 +231,12 @@ export default function RecommendationsTab({ dateParams }: RecommendationsTabPro
         </>
       )}
 
+      {data?.pooling && data.pooling.pooledUsersExcluded > 0 && (
+        <Box color="text-body-secondary">
+          {t('recommendations.pooling.note', { count: data.pooling.pooledUsersExcluded })}
+        </Box>
+      )}
+
       {/* Inactive subscribers — lifetime view, independent of date picker. */}
       {data?.inactiveSubscribers && data.inactiveSummary && (
         <InactiveSubscribersTable

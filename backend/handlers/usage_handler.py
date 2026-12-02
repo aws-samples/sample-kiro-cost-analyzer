@@ -6,9 +6,19 @@ from datetime import date
 import boto3
 
 try:
-    from repository.analytics_repository import AnalyticsRepository
+    from repository.analytics_repository import (
+        AnalyticsRepository,
+        has_individual_limit,
+        is_pooling_tier,
+        subscription_model,
+    )
 except ImportError:
-    from backend.repository.analytics_repository import AnalyticsRepository
+    from backend.repository.analytics_repository import (
+        AnalyticsRepository,
+        has_individual_limit,
+        is_pooling_tier,
+        subscription_model,
+    )
 
 
 def _lookup_user_names(user_ids: list[str], dynamodb_client=None) -> dict[str, tuple[str, str]]:
@@ -74,11 +84,14 @@ def _compute_summary(users: list[dict]) -> dict:
     total_credits = sum(u.get("totalCredits", 0) for u in users)
     total_overage = sum(u.get("overageCredits", 0) for u in users)
     avg_credits = round(total_credits / total_users, 2) if total_users > 0 else 0
+    pooled = round(sum(u.get("pooledCredits", 0) for u in users), 2)
 
     return {
         "totalUsers": total_users,
         "totalCredits": total_credits,
         "totalOverageCredits": total_overage,
+        "totalPooledCredits": pooled,
+        "totalIndividualCredits": round(total_credits - pooled, 2),
         "averageCreditsPerUser": avg_credits,
     }
 
@@ -99,6 +112,13 @@ def _format_user(user: dict) -> dict:
         "totalMessages": user.get("totalMessages", 0),
         "totalConversations": user.get("totalConversations", 0),
         "averageDailyCredits": avg_daily,
+        # Observed consumption by model; no balance, seat or forecast data.
+        "pooledCredits": user.get("pooledCredits", 0),
+        "individualCredits": user.get("individualCredits", total_credits),
+        "subscriptionModel": user.get("subscriptionModel", "unknown"),
+        # Usage_Limit as reported (999999 = no individual limit); null = unknown.
+        "usageLimit": user.get("usageLimit"),
+        "hasIndividualLimit": user.get("hasIndividualLimit"),
         "lastActiveDate": None,
         "daysSinceLastActive": None,
         "tombstoned": False,
@@ -121,6 +141,8 @@ def _handle_single_user_usage(repo, user_id: str, query_params: dict) -> dict:
                 "totalUsers": 0,
                 "totalCredits": 0,
                 "totalOverageCredits": 0,
+                "totalPooledCredits": 0,
+                "totalIndividualCredits": 0,
                 "averageCreditsPerUser": 0,
             },
             "users": [],
@@ -133,6 +155,9 @@ def _handle_single_user_usage(repo, user_id: str, query_params: dict) -> dict:
     total_messages = 0
     total_conversations = 0
     subscription_tier = ""
+    pooled_credits = 0.0
+    pooled_days = 0
+    usage_limit = None
 
     for stat in daily_stats:
         total_credits += float(stat.get("totalCredits", 0))
@@ -142,6 +167,11 @@ def _handle_single_user_usage(repo, user_id: str, query_params: dict) -> dict:
         tier = stat.get("subscriptionTier", "")
         if tier:
             subscription_tier = tier
+        if is_pooling_tier(tier):
+            pooled_credits += float(stat.get("totalCredits", 0))
+            pooled_days += 1
+        if stat.get("usageLimit") is not None:
+            usage_limit = float(stat["usageLimit"])
 
     user_data = {
         "userId": user_id,
@@ -153,7 +183,14 @@ def _handle_single_user_usage(repo, user_id: str, query_params: dict) -> dict:
         "subscriptionTier": subscription_tier,
         "displayName": "",
         "userName": "",
+        "pooledCredits": round(pooled_credits, 2),
+        "individualCredits": round(total_credits - pooled_credits, 2),
+        "pooledDaysActive": pooled_days,
+        "individualDaysActive": len(daily_stats) - pooled_days,
+        "usageLimit": usage_limit,
+        "hasIndividualLimit": has_individual_limit(usage_limit),
     }
+    user_data["subscriptionModel"] = subscription_model(user_data)
 
     users = [_format_user(user_data)]
 

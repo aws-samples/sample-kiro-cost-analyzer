@@ -325,6 +325,8 @@ class TestHandleUsage:
             "totalConversations", "averageDailyCredits",
             "lastActiveDate", "daysSinceLastActive",
             "tombstoned",
+            "pooledCredits", "individualCredits", "subscriptionModel",
+            "usageLimit", "hasIndividualLimit",
         }
         assert set(user.keys()) == expected_keys
 

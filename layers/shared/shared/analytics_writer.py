@@ -123,8 +123,15 @@ class AnalyticsWriter:
         cache_read_tokens: int | None = None,
         cache_write_tokens: int | None = None,
         estimated_cost_usd: float | None = None,
+        overage_enabled: bool | None = None,
+        usage_limit: float | None = None,
     ) -> None:
         """Accumulate source-present metrics for ``STATS#DAILY#{date}``.
+
+        ``overage_enabled`` and ``usage_limit`` are per-day attributes (SET,
+        not ADD) written only when the source reported them; ``None`` leaves
+        any stored value untouched. ``usage_limit`` 999999 means a shared-pool
+        user with no individual limit.
 
         ``None`` denotes a metric this source does not define; zero remains a
         real value. Tier and client type are unconditionally refreshed when
@@ -151,6 +158,12 @@ class AnalyticsWriter:
         if client_type:
             set_clauses.append("clientType = :ctype")
             expr_values[":ctype"] = client_type
+        if overage_enabled is not None:
+            set_clauses.append("overageEnabled = :ovr_on")
+            expr_values[":ovr_on"] = overage_enabled
+        if usage_limit is not None:
+            set_clauses.append("usageLimit = :ulimit")
+            expr_values[":ulimit"] = Decimal(str(usage_limit))
 
         if set_clauses:
             update_parts.append("SET " + ", ".join(set_clauses))
