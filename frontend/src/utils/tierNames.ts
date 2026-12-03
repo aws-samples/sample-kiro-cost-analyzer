@@ -19,3 +19,13 @@ export function tierDisplayName(code: string, t: TFunction): string {
     ? (t(`planUtilization.tier.${norm}` as never) as string)
     : code;
 }
+
+/** "nov/2026" (pt-BR) or "Nov 2026" (en) for a `YYYY-MM` month, with a "(partial)" suffix when it is in progress. */
+export function formatMonth(month: string, locale: string, partialLabel?: string): string {
+  const d = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1));
+  const text = new Intl.DateTimeFormat(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(d);
+  const label = locale.startsWith('pt')
+    ? text.replace(/\.?\s+de\s+/, '/').replace(/\.$/, '')
+    : text;
+  return partialLabel ? `${label} (${partialLabel})` : label;
+}

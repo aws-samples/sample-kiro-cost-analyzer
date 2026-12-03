@@ -74,7 +74,7 @@ describe('save feedback placement', () => {
   });
 
   it('Pool settings: success and error show next to Save', async () => {
-    getMock.mockResolvedValue({ config: { seatPrice: 20, creditsPerSeat: 500, poolOveragePricePerCredit: 0.04 } });
+    getMock.mockResolvedValue({ config: { seatPrice: 20, creditsPerSeat: 500, poolAddOnPricePerCredit: 0.04 } });
     putMock.mockResolvedValueOnce({ status: 'valid' });
     renderUi(<PoolSettingsPanel />);
     await userEvent.click(await screen.findByRole('button', { name: 'Save' }));

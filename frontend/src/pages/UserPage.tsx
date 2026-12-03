@@ -23,6 +23,8 @@ import ActivityTimelineChart from '../components/ActivityTimelineChart';
 import LocalizedDateRangePicker, { DEFAULT_DATE_RANGE } from '../components/LocalizedDateRangePicker';
 import PromptsTable from '../components/PromptsTable';
 import PromptDetailPanel from '../components/PromptDetailPanel';
+import UserPlanCard from '../components/UserPlanCard';
+import { tierDisplayName } from '../utils/tierNames';
 import { useLastUpdated } from '../hooks/useLastUpdated';
 import { useSplitPanel } from '../hooks/useSplitPanel';
 import { useAuth } from '../auth/useAuth';
@@ -294,7 +296,7 @@ export default function UserPage() {
   const subscriptionTier = usageData?.subscriptionTier || productivityDetail?.subscriptionTier || '';
   const headerTitle = displayName || (userId ?? '');
   const headerDescription = [
-    subscriptionTier ? t('userDetail.header.tier', { tier: subscriptionTier }) : '',
+    subscriptionTier ? t('userDetail.header.tier', { tier: tierDisplayName(subscriptionTier, t) }) : '',
     t('userDetail.header.userId', { userId: userId ?? '' }),
     formattedTime ? t('common.lastUpdated', { time: formattedTime }) : '',
   ].filter(Boolean).join(' — ');
@@ -642,11 +644,14 @@ export default function UserPage() {
         </SpaceBetween>
       }
     >
+      <SpaceBetween size="l">
+      {userId && <UserPlanCard userId={userId} />}
       <Tabs
         activeTabId={activeTab}
         onChange={({ detail }) => handleTabChange(detail.activeTabId)}
         tabs={tabs}
       />
+      </SpaceBetween>
     </ContentLayout>
   );
 }

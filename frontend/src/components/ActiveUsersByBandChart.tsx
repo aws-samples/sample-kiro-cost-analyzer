@@ -1,31 +1,35 @@
-import BarChart from '@cloudscape-design/components/bar-chart';
 import Container from '@cloudscape-design/components/container';
 import Header from '@cloudscape-design/components/header';
-import Box from '@cloudscape-design/components/box';
-import Link from '@cloudscape-design/components/link';
+import SpaceBetween from '@cloudscape-design/components/space-between';
 import { useI18n } from '../i18n/useI18n';
 import { tierDisplayName } from '../utils/tierNames';
-import type { PlanUtilizationTier, UtilizationBucket } from '../types';
+import { BAND_COLORS, BAND_MERGED_COLOR } from '../utils/planColors';
+import StackedBarChart, { type StackBar } from './StackedBarChart';
+import { countFor } from './UtilizationByPlanChart';
+import type { DrillBucket, PlanUtilizationTier } from '../types';
 
-const BANDS: UtilizationBucket[] = ['0-25', '25-50', '50-75', '75-100', '100+'];
+/** Bands from low to high use (bottom to top of a column); pending is not part of this chart. */
+const BANDS_MERGED: DrillBucket[] = ['0-25', '25-50', '50-75', '75+'];
+const BANDS_SPLIT: DrillBucket[] = ['0-25', '25-50', '50-75', '75-100', '100+'];
 
 interface Props {
   tiers: PlanUtilizationTier[];
-  onDrill: (tier: string, bucket: UtilizationBucket) => void;
+  splitOver100: boolean;
+  onDrill: (tier: string, bucket: DrillBucket) => void;
 }
 
-/** Vertical stacked bars: one column per plan, stacked by band; pending excluded. */
-export default function ActiveUsersByBandChart({ tiers, onDrill }: Props) {
+/** Vertical stacked bars: one column per plan, stacked by band, count inside each segment, total on top. */
+export default function ActiveUsersByBandChart({ tiers, splitOver100, onDrill }: Props) {
   const { t, formatNumber } = useI18n();
-  const label = (b: UtilizationBucket) => t(`planUtilization.bucket.${b}` as never) as string;
-  // Cloudscape draws no label above a stack, so the column total goes in the tick.
-  const column = (r: PlanUtilizationTier) => `${tierDisplayName(r.tier, t)} (${formatNumber(r.active)})`;
-  const byColumn = new Map(tiers.map((r) => [column(r), r.tier]));
-  const byBand = new Map(BANDS.map((b) => [label(b), b]));
-  const series = BANDS.map((b) => ({
-    title: label(b),
-    type: 'bar' as const,
-    data: tiers.map((r) => ({ x: column(r), y: r.buckets[b] })),
+  const bands = splitOver100 ? BANDS_SPLIT : BANDS_MERGED;
+  const label = (b: DrillBucket) =>
+    t(b === '75+' ? 'planUtilization.bucket.75+' : (`planUtilization.bucket.${b}` as never)) as string;
+  const color = (b: DrillBucket) => (b === '75+' ? BAND_MERGED_COLOR : BAND_COLORS[b as keyof typeof BAND_COLORS]);
+
+  const bars: StackBar[] = tiers.map((r) => ({
+    key: r.tier,
+    label: tierDisplayName(r.tier, t),
+    segments: bands.map((b) => ({ key: b, label: label(b), value: countFor(r, b), color: color(b) })),
   }));
 
   return (
@@ -36,34 +40,25 @@ export default function ActiveUsersByBandChart({ tiers, onDrill }: Props) {
         </Header>
       }
     >
-      <BarChart
-        series={series}
-        stackedBars
-        xScaleType="categorical"
-        xDomain={tiers.map(column)}
-        yDomain={[0, Math.max(1, ...tiers.map((r) => r.active))]}
-        xTitle={t('planUtilization.activeByBand.xTitle')}
-        yTitle={t('planUtilization.activeByBand.yTitle')}
-        ariaLabel={t('planUtilization.activeByBand.title')}
-        legendTitle={t('planUtilization.bandLegend')}
-        height={340}
-        detailPopoverSeriesContent={({ series: s, x, y }) => ({
-          key: s.title,
-          value: (
-            <Link
-              onFollow={() => {
-                const tier = byColumn.get(String(x));
-                const band = byBand.get(s.title);
-                if (tier && band) onDrill(tier, band);
-              }}
-            >
-              {formatNumber(y)}
-            </Link>
-          ),
-        })}
-        empty={<Box textAlign="center">{t('planUtilization.empty')}</Box>}
-        noMatch={<Box textAlign="center">{t('common.empty.noMatch')}</Box>}
-      />
+      <SpaceBetween size="m">
+        <StackedBarChart
+          bars={bars}
+          orientation="vertical"
+          ariaLabel={t('planUtilization.activeByBand.title')}
+          formatNumber={formatNumber}
+          segmentName={(bar, seg) =>
+            t('planUtilization.segmentName', { plan: bar.label, band: seg.label, count: seg.value })}
+          onSegmentClick={(bar, seg) => onDrill(bar.key, seg.key as DrillBucket)}
+        />
+        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }} aria-label={t('planUtilization.bandLegend')} role="list">
+          {[...bands].reverse().map((b) => (
+            <span key={b} role="listitem" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: 2, background: color(b) }} />
+              {label(b)}
+            </span>
+          ))}
+        </div>
+      </SpaceBetween>
     </Container>
   );
 }

@@ -21,6 +21,11 @@ export interface UserUsage {
   /** Usage_Limit as reported; 999999 = no individual limit, null = unknown. */
   usageLimit?: number | null;
   hasIndividualLimit?: boolean | null;
+  /** Plan facts from the plan pricing; null when the plan or pricing is unknown. */
+  planCode?: string | null;
+  allowanceCredits?: number | null;
+  planUtilizationPct?: number | null;
+  planBand?: UtilizationBucket | null;
 }
 
 export interface UsageSummary {
@@ -550,7 +555,9 @@ export interface TierPricingResponse {
 // --- Plan utilization and pool simulation ---
 
 export type UtilizationBucket = '0-25' | '25-50' | '50-75' | '75-100' | '100+';
-export type DrillBucket = UtilizationBucket | 'pending';
+/** `75+` is the merged 75-100 and 100+ row; `pending` is subscribers with no use in the month. */
+export type DrillBucket = UtilizationBucket | '75+' | 'pending';
+export type DrillGroup = 'unknown' | 'ambiguous' | 'pooled' | 'excluded';
 
 export interface PlanUtilizationTier {
   tier: string;
@@ -564,14 +571,23 @@ export interface PlanUtilizationTier {
   usedCredits: number;
   overageCredits: number;
   unusedCredits: number;
+  unusedValue: number;
+  avgUtilizationPct: number | null;
+  pendingMonthlyCost: number;
   tierChangedUsers: number;
+}
+
+export interface MonthOption {
+  month: string;
+  partial: boolean;
 }
 
 export interface PlanUtilizationBase {
   month: string;
   periodMonths: number;
   partialMonth: boolean;
-  availableMonths: string[];
+  defaultMonth: string;
+  availableMonths: MonthOption[];
   pricingConfigured: boolean;
 }
 
@@ -587,50 +603,101 @@ export interface BucketUser {
   userId: string;
   displayName: string;
   credits: number;
-  utilizationPct: number;
-  tierChanged: boolean;
+  utilizationPct?: number;
+  tierChanged?: boolean;
   usageLimit: number | null;
+  tier?: string;
+  lastUseMonth?: string | null;
+  monthsSinceLastUse?: number | null;
+  suggestedTier?: string;
+  monthlySaving?: number;
 }
 
 export interface BucketUsersResponse {
   month: string;
-  tier: string;
-  bucket: DrillBucket;
+  tier?: string;
+  group?: DrillGroup;
+  bucket?: DrillBucket;
   users: BucketUser[];
 }
 
 export interface PoolConfig {
   seatPrice: number;
   creditsPerSeat: number;
-  poolOveragePricePerCredit: number;
+  poolAddOnPricePerCredit: number;
 }
 
-export interface PoolSimulationResponse extends PlanUtilizationBase {
-  includePending?: boolean;
-  poolConfig?: PoolConfig;
-  seats?: number;
-  current?: {
-    cost: number | null;
-    overageCost: number | null;
-    overageKnown: boolean;
-    costRange: { min: number; max: number };
-    cappedUsers: number;
-    unknownOverageUsers: number;
+export interface MonthSimulation {
+  seats: number;
+  activeSeats: number;
+  pendingSeats: number;
+  current: {
+    cost: number;
+    planCost: number;
+    overageCost: number;
+    usersAboveAllowance: number;
+    pendingCost: number;
   };
-  pooled?: {
+  pooled: {
     seatCost: number;
     capacityCredits: number;
     consumedCredits: number;
     spareCredits: number;
     extraCreditsNeeded: number;
-    overageCost: number;
+    addOnCost: number;
     totalCost: number;
-    breakEvenCreditsPerSeat: number | null;
+    avgCreditsPerSeat: number | null;
     addOnCredits: 'not_included';
   };
-  delta?: number | null;
-  deltaRange?: { min: number; max: number };
-  perTier?: { tier: string; seats: number; consumedCredits: number; currentCost: number }[];
+  delta: number;
+  pendingShare: { seats: number; currentCost: number; pooledCost: number; included: boolean };
+  perTier: {
+    tier: string;
+    seats: number;
+    pendingSeats: number;
+    monthlyPrice: number;
+    consumedCredits: number;
+    avgCreditsPerSeat: number | null;
+    currentCost: number;
+  }[];
+}
+
+export interface PoolSimulationResponse extends PlanUtilizationBase {
+  includePending?: boolean;
+  monthsRequested?: number;
+  poolConfig?: PoolConfig;
+  selected?: MonthSimulation;
+  months?: { month: string; partial: boolean; currentCost: number; pooledCost: number; delta: number }[];
+  average?: {
+    monthsAveraged: number;
+    basisPartial?: boolean;
+    currentCost: number | null;
+    pooledCost: number | null;
+    delta: number | null;
+    verdict: 'saves' | 'costs' | 'even' | null;
+    amount: number | null;
+    pendingCurrentCost?: number;
+    pendingSeats?: number;
+  };
   assumptions?: string[];
   simulation?: null;
+}
+
+export interface UserPlanHistoryRow {
+  month: string;
+  partial: boolean;
+  tier: string | null;
+  allowanceCredits: number | null;
+  credits: number;
+  pooledCredits: number;
+  utilizationPct: number | null;
+  band: UtilizationBucket | null;
+  overageCredits: number | null;
+  pooled: boolean;
+}
+
+export interface UserPlanHistoryResponse {
+  userId: string;
+  pricingConfigured: boolean;
+  history: UserPlanHistoryRow[];
 }

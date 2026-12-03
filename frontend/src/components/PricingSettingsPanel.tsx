@@ -10,6 +10,7 @@ import Box from '@cloudscape-design/components/box';
 import { get, put, ApiError } from '../api/client';
 import { useI18n } from '../i18n/useI18n';
 import SkeletonLoader from './SkeletonLoader';
+import { tierDisplayName, normalizeTierCode } from '../utils/tierNames';
 import SaveFeedback, { type SaveResult } from './SaveFeedback';
 import type { TierPricingResponse } from '../types';
 
@@ -173,6 +174,14 @@ export default function PricingSettingsPanel() {
     }
   };
 
+  // "Kiro Pro (PRO)" for a known plan code, the typed name otherwise, "Plan N" while empty.
+  const tierCardTitle = (name: string, index: number): string => {
+    const trimmed = name.trim();
+    if (!trimmed) return `${t('tierPricing.tier.name')} ${index + 1}`;
+    const display = tierDisplayName(trimmed, t);
+    return display !== trimmed ? `${display} (${normalizeTierCode(trimmed)})` : trimmed;
+  };
+
   const addTier = () => {
     if (tiers.length >= 10) return;
     setTiers([...tiers, { name: '', monthlyPrice: '', includedCredits: '' }]);
@@ -260,7 +269,7 @@ export default function PricingSettingsPanel() {
                     ) : undefined
                   }
                 >
-                  {t('tierPricing.tier.name')} {index + 1}
+                  {tierCardTitle(tier.name, index)}
                 </Header>
               }
             >
