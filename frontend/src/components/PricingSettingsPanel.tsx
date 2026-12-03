@@ -25,6 +25,15 @@ interface ValidationErrors {
   general?: string;
 }
 
+// Current Kiro paid plans (USD/user/month); add-on credits cost 0.04. Defaults only:
+// nothing is saved until the admin presses Save. Kiro Free is out of scope.
+const KIRO_DEFAULT_TIERS: TierFormEntry[] = [
+  { name: 'PRO', monthlyPrice: '20', includedCredits: '1000' },
+  { name: 'PRO_PLUS', monthlyPrice: '40', includedCredits: '2000' },
+  { name: 'PRO_MAX', monthlyPrice: '100', includedCredits: '5000' },
+  { name: 'POWER', monthlyPrice: '200', includedCredits: '10000' },
+];
+
 export default function PricingSettingsPanel() {
   const { t } = useI18n();
 
@@ -210,11 +219,7 @@ export default function PricingSettingsPanel() {
               <Box variant="p">{t('tierPricing.empty')}</Box>
               <Button
                 onClick={() => {
-                  setTiers([
-                    { name: 'PRO', monthlyPrice: '20', includedCredits: '1000' },
-                    { name: 'PRO_PLUS', monthlyPrice: '40', includedCredits: '2000' },
-                    { name: 'POWER', monthlyPrice: '200', includedCredits: '10000' },
-                  ]);
+                  setTiers(KIRO_DEFAULT_TIERS);
                   setOverageRate('0.04');
                   setNotConfigured(false);
                 }}
@@ -303,11 +308,22 @@ export default function PricingSettingsPanel() {
             </Container>
           ))}
 
-          {tiers.length < 10 && (
-            <Button onClick={addTier} iconName="add-plus">
-              {t('tierPricing.addTier')}
+          <SpaceBetween size="xs" direction="horizontal">
+            {tiers.length < 10 && (
+              <Button onClick={addTier} iconName="add-plus">
+                {t('tierPricing.addTier')}
+              </Button>
+            )}
+            <Button
+              onClick={() => {
+                setTiers(KIRO_DEFAULT_TIERS);
+                setOverageRate('0.04');
+                setErrors({ tiers: {} });
+              }}
+            >
+              {t('tierPricing.loadKiroDefaults')}
             </Button>
-          )}
+          </SpaceBetween>
 
           <FormField
             label={t('tierPricing.overageRate')}

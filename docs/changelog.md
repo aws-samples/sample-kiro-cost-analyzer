@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+### Feature — plan utilization and pool simulation
+
+- **Plan governance tab** — governance table, utilization by plan (five buckets plus pending activation), active users by band and plan, user drill-down, and a pool simulation (individual cost vs `seats x seat price`, capacity vs consumption, extra credits needed). EN and PT-BR.
+- **API** — `GET /api/usage/plan-utilization`, `GET /api/usage/pool-simulation`, `GET`/`PUT /api/config/pool-pricing` (SSM `/kiro-cost-analyzer/pool-pricing`), admin only. No ETL change, no reprocessing.
+- **Plan catalogue** — *Load Kiro plan defaults* (Pro, Pro+, Pro Max, Power, add-on $0.04/credit); `normalize_tier_code` matches `Pro Max`, `PRO-MAX`, `pro+`. Kiro Free is out of scope and excluded from the view.
+- **Aggregation** — `scan_user_stats` adds `tierChanged` per user (more than one individual tier in the window).
+
 ## v3.10 — Credit pooling, guardrail tuning and Bedrock throttling retries (2026-12-03)
 
 ### Fix — Bedrock throttling in the prompt categorizer

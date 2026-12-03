@@ -14,6 +14,7 @@ import Tabs, { type TabsProps } from '@cloudscape-design/components/tabs';
 import { get, put, post } from '../api/client';
 import SkeletonLoader from '../components/SkeletonLoader';
 import PricingSettingsPanel from '../components/PricingSettingsPanel';
+import PoolSettingsPanel from '../components/PoolSettingsPanel';
 import EngagementSettingsPanel from '../components/EngagementSettingsPanel';
 import PromptHistoryToggle from '../components/PromptHistoryToggle';
 import EtlExecutionHistory from '../components/EtlExecutionHistory';
@@ -402,7 +403,12 @@ export default function SettingsPage() {
     { id: 'identity', label: t('settings.tabs.identity'), content: identityCenterContent },
     { id: 'engagement', label: t('settings.tabs.engagement'), content: <EngagementSettingsPanel /> },
     ...(isAdmin
-      ? [{ id: 'pricing', label: t('settings.tabs.pricing'), content: <PricingSettingsPanel /> }]
+      ? [{ id: 'pricing', label: t('settings.tabs.pricing'), content: (
+        <SpaceBetween size="l">
+          <PricingSettingsPanel />
+          <PoolSettingsPanel />
+        </SpaceBetween>
+      ) }]
       : []),
     ...(isAdmin
       ? [{ id: 'prompts', label: t('settings.tabs.prompts'), content: <PromptHistoryToggle /> }]

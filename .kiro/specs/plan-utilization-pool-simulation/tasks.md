@@ -37,32 +37,32 @@ Backend first: plan catalogue and the pure engine, then API and SSM config, then
   - [x] 3.4 Handler tests: defaults, 400s, admin-only, partial month, mid-month migration, no PII in logs
     - _Requirements: 1, 2, 8_
 
-- [ ] 4. Frontend views
-  - [ ] 4.1 Types in `frontend/src/types/index.ts` and API client functions
+- [x] 4. Frontend views
+  - [x] 4.1 Types in `frontend/src/types/index.ts` and API client functions
     - _Requirements: 3, 7_
-  - [ ] 4.2 `tierNames.ts` helper; use it in `UsageTable` and recommendation texts; Pro Max name
+  - [x] 4.2 `tierNames.ts` helper; use it in `UsageTable` and recommendation texts; Pro Max name
     - _Requirements: 11.7_
-  - [ ] 4.3 `PlanGovernanceTable`, `UtilizationByPlanChart`, `ActiveUsersByBandChart`, month selector, pooled summary card
+  - [x] 4.3 `PlanGovernanceTable`, `UtilizationByPlanChart`, `ActiveUsersByBandChart`, month selector, pooled summary card
     - _Requirements: 1.4, 5, 6_
-  - [ ] 4.4 `BucketDrilldownTable` modal opened from a bar segment
+  - [x] 4.4 `BucketDrilldownTable` modal opened from a bar segment
     - _Requirements: 5.6, 3.5_
-  - [ ] 4.5 `PoolSimulationPanel` with assumptions, what-if form and `PoolSettingsPanel` in Settings
+  - [x] 4.5 `PoolSimulationPanel` with assumptions, what-if form and `PoolSettingsPanel` in Settings
     - _Requirements: 7_
-  - [ ] 4.6 `PricingSettingsPanel`: catalogue defaults, "Load Kiro defaults", four-tier defaults
+  - [x] 4.6 `PricingSettingsPanel`: catalogue defaults, "Load Kiro defaults", four-tier defaults
     - _Requirements: 11.4_
-  - [ ] 4.7 New "Plan governance" tab in `DashboardPage.tsx`; check `chart-components` dependency
+  - [x] 4.7 New "Plan governance" tab in `DashboardPage.tsx`; check `chart-components` dependency
     - _Requirements: 5_
 
-- [ ] 5. i18n
-  - [ ] 5.1 `planUtilization.*` keys in `en.json` and `pt-BR.json`, update `keys.d.ts`, bucket labels per Requirement 9.3
+- [x] 5. i18n
+  - [x] 5.1 `planUtilization.*` keys in `en.json` and `pt-BR.json`, update `keys.d.ts`, bucket labels per Requirement 9.3
     - _Requirements: 9_
 
-- [ ] 6. Frontend tests (vitest)
-  - [ ]* 6.1 Render tests in EN and pt-BR, count invariants, drill-down count, unknown values, notices, pricing panel defaults
+- [x] 6. Frontend tests (vitest)
+  - [x]* 6.1 Render tests in EN and pt-BR, count invariants, drill-down count, unknown values, notices, pricing panel defaults
     - _Requirements: 5, 7, 9, 11.4_
 
-- [ ] 7. Documentation
-  - [ ] 7.1 `docs/features.md` (section "Plan utilization and pool simulation"), `docs/changelog.md`; state formulas, limits, open questions
+- [x] 7. Documentation
+  - [x] 7.1 `docs/features.md` (section "Plan utilization and pool simulation"), `docs/changelog.md`; state formulas, limits, open questions
     - _Requirements: 10_
 
-- [ ] 8. Checkpoint: backend `pytest`, frontend `vitest` and `tsc` pass; demo deploy only with `make deploy` and owner approval
+- [x] 8. Checkpoint: backend `pytest`, frontend `vitest` and `tsc` pass; demo deploy only with `make deploy` and owner approval

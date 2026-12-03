@@ -546,3 +546,91 @@ export interface TierPricingResponse {
   status: 'valid' | 'not_configured';
   message?: string;
 }
+
+// --- Plan utilization and pool simulation ---
+
+export type UtilizationBucket = '0-25' | '25-50' | '50-75' | '75-100' | '100+';
+export type DrillBucket = UtilizationBucket | 'pending';
+
+export interface PlanUtilizationTier {
+  tier: string;
+  name: string;
+  allowanceCredits: number;
+  monthlyPrice: number;
+  total: number;
+  active: number;
+  pending: number;
+  buckets: Record<UtilizationBucket, number>;
+  usedCredits: number;
+  overageCredits: number;
+  unusedCredits: number;
+  tierChangedUsers: number;
+}
+
+export interface PlanUtilizationBase {
+  month: string;
+  periodMonths: number;
+  partialMonth: boolean;
+  availableMonths: string[];
+  pricingConfigured: boolean;
+}
+
+export interface PlanUtilizationResponse extends PlanUtilizationBase {
+  tiers: PlanUtilizationTier[];
+  pooled: { users: number; pooledCredits: number; priorIndividualCredits: number } | null;
+  ambiguousUsers: number;
+  unknownTier: { users: number; credits: number } | null;
+  excludedOutOfScope: number;
+}
+
+export interface BucketUser {
+  userId: string;
+  displayName: string;
+  credits: number;
+  utilizationPct: number;
+  tierChanged: boolean;
+  usageLimit: number | null;
+}
+
+export interface BucketUsersResponse {
+  month: string;
+  tier: string;
+  bucket: DrillBucket;
+  users: BucketUser[];
+}
+
+export interface PoolConfig {
+  seatPrice: number;
+  creditsPerSeat: number;
+  poolOveragePricePerCredit: number;
+}
+
+export interface PoolSimulationResponse extends PlanUtilizationBase {
+  includePending?: boolean;
+  poolConfig?: PoolConfig;
+  seats?: number;
+  current?: {
+    cost: number | null;
+    overageCost: number | null;
+    overageKnown: boolean;
+    costRange: { min: number; max: number };
+    cappedUsers: number;
+    unknownOverageUsers: number;
+  };
+  pooled?: {
+    seatCost: number;
+    capacityCredits: number;
+    consumedCredits: number;
+    spareCredits: number;
+    extraCreditsNeeded: number;
+    overageCost: number;
+    totalCost: number;
+    breakEvenCreditsPerSeat: number | null;
+    addOnCredits: 'not_included';
+  };
+  delta?: number | null;
+  deltaRange?: { min: number; max: number };
+  perTier?: { tier: string; seats: number; consumedCredits: number; currentCost: number }[];
+  assumptions?: string[];
+  simulation?: null;
+}

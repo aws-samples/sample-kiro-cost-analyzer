@@ -205,3 +205,11 @@ A rough illustration of the effect to be explained in the UI: a seat of Pro cost
 - ETL monthly summary item (needs backfill).
 - Inventing add-on pool credits, Pro Max behavior in CSV, trial credits.
 - A single combined chart: the customer separates the pending view from the active view on purpose.
+
+---
+
+## Implementation notes
+
+- Charts use `@cloudscape-design/components/bar-chart` (already installed); no new dependency. Cloudscape draws no label above a stack, so the vertical chart shows the plan total in the column label, e.g. "Kiro Pro (682)". Drill-down opens from the count link in the chart popover or from the data table under the horizontal chart.
+- `scan_user_stats` entries gain `tierChanged` (more than one individual tier seen in the window).
+- Validation and parsing of `tier-pricing` needed no change after Free was removed.
