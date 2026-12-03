@@ -24,6 +24,7 @@ from handlers import (
     git_mapping_handler,
     git_repo_handler,
     git_token_validation_handler,
+    plan_utilization_handler,
     prompts_handler,
     recommendation_handler,
     usage_handler,
@@ -391,6 +392,36 @@ def _route(http_method: str, path: str, query_params: dict, body: dict, claims: 
             })
         result = engagement_handler.handle_put_thresholds(body)
         return _build_response(200, result)
+
+    # GET /api/usage/plan-utilization, /api/usage/pool-simulation — admin only
+    if http_method == "GET" and path in ("/api/usage/plan-utilization", "/api/usage/pool-simulation"):
+        if not _is_admin(claims):
+            return _build_response(403, {
+                "error": "Forbidden",
+                "message": "Access restricted to administrators",
+            })
+        fn = (
+            plan_utilization_handler.handle_get_plan_utilization
+            if path.endswith("plan-utilization")
+            else plan_utilization_handler.handle_get_pool_simulation
+        )
+        result = fn(query_params)
+        status_code = result.pop("_status_code", 200) if isinstance(result, dict) else 200
+        return _build_response(status_code, result)
+
+    # GET/PUT /api/config/pool-pricing — admin only
+    if path == "/api/config/pool-pricing" and http_method in ("GET", "PUT"):
+        if not _is_admin(claims):
+            return _build_response(403, {
+                "error": "Forbidden",
+                "message": "Access restricted to administrators",
+            })
+        if http_method == "GET":
+            result = plan_utilization_handler.handle_get_pool_pricing()
+        else:
+            result = plan_utilization_handler.handle_put_pool_pricing(body)
+        status_code = result.pop("_status_code", 200) if isinstance(result, dict) else 200
+        return _build_response(status_code, result)
 
     # GET /api/recommendations/tier-optimization — admin only
     if http_method == "GET" and path == "/api/recommendations/tier-optimization":

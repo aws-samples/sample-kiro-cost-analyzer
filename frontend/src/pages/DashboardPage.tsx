@@ -20,6 +20,7 @@ import EngagementSegmentationWidget from '../components/EngagementSegmentationWi
 import EngagementFunnelWidget from '../components/EngagementFunnelWidget';
 import SkeletonLoader from '../components/SkeletonLoader';
 import RecommendationsTab from '../components/RecommendationsTab';
+import PlanGovernanceTab from '../components/PlanGovernanceTab';
 import LocalizedDateRangePicker, { DEFAULT_DATE_RANGE } from '../components/LocalizedDateRangePicker';
 import { useLastUpdated } from '../hooks/useLastUpdated';
 import { useI18n } from '../i18n/useI18n';
@@ -47,7 +48,7 @@ export function mapEtlStatus(status: string | null | undefined, t: TFunction): E
   }
 }
 
-type TabId = 'overview' | 'users' | 'recommendations';
+type TabId = 'overview' | 'users' | 'recommendations' | 'planGovernance';
 
 function toDateStr(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -359,6 +360,11 @@ export default function DashboardPage() {
             id: 'recommendations',
             label: t('recommendations.tab.title'),
             content: <RecommendationsTab dateParams={getDateParams(dateRange)} />,
+          },
+          {
+            id: 'planGovernance',
+            label: t('planUtilization.tab.title'),
+            content: <PlanGovernanceTab />,
           },
         ]}
       />

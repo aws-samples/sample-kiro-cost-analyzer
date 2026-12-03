@@ -9,6 +9,7 @@ This document walks through the Kiro Cost Analyzer feature set with screenshots.
 - [Dashboard and analytics](#dashboard-and-analytics)
 - [Tier optimization](#tier-optimization)
 - [Credit pooling](#credit-pooling)
+- [Plan utilization and pool simulation](#plan-utilization-and-pool-simulation)
 - [User engagement and segmentation](#user-engagement-and-segmentation)
 - [AI-powered analysis](#ai-powered-analysis)
 - [Internationalization and UX](#internationalization-and-ux)
@@ -70,6 +71,20 @@ Kiro [credit pooling](https://kiro.dev/docs/enterprise/credit-pooling/) replaces
 - Days ingested before this change have no per-model attributes and are **not backfilled**. Such a day is read as a whole by its stored tier (`POOLING` = pooled, otherwise individual) and gives no limit or overage beyond what was stored. If a mixed day was stored before this change, the split is lost and is not inferred. **Preservable:** when a day stored that way receives its next row, the same atomic update copies the day's old tier and total to `legacyTier`/`legacyCredits` first, so a later row of another tier no longer reassigns them (old PRO 100 + new pool 40 stays 100 individual / 40 pooled, and the mirror). That day's limit and overage are then unknown and it is flagged ambiguous (no recommendation, no limit shown). **Lost:** a day already updated before this snapshot existed, or a day that was mixed before segments, is not recovered.
 - Rows without a tier count as individual.
 - Re-ingesting a file adds its credits again (existing ETL behavior, unchanged); the per-model tier, limit and overage sets are unions, so they do not grow.
+
+## Plan utilization and pool simulation
+
+The **Plan governance** tab (Dashboard) answers, before pooling is enabled, whether people use the credits of their individual plan. It needs the plan pricing in Settings (*Load Kiro plan defaults* fills Pro $20/1,000, Pro+ $40/2,000, Pro Max $100/5,000, Power $200/10,000 and $0.04 per add-on credit; nothing is saved until you press Save). Kiro Free is out of scope: its rows are left out of every count and only reported as *Out of scope (Free)*.
+
+- **Governance table** — per plan: total (active plus pending), active, pending, credits per user, unused credits and credits above the plan.
+- **Utilization by plan** — one row per bucket (up to 25%, 25-50%, 50-75%, 75-100%, over 100%, pending activation), stacked by plan. Each user with activity in the month falls into one bucket: individual credits of the month divided by the allowance of the user's latest plan (lower bound included: exactly 25% is in 25-50%). Select a bar and a count to list the users; a table with the same counts is below the chart.
+- **Active users by band and plan** — one column per plan, stacked by band, pending excluded; the plan total is in the column label.
+- **Pending activation** — KCA has no subscription console status. A pending subscriber is a user whose latest known plan is an individual plan, who first appeared on or before the end of the month and has no activity in it. People who never appeared in any usage file cannot be known.
+- **Not in the plan charts** — users on `POOLING` (their credits are never compared with an allowance; individual credits from before the move are reported apart), users with an ambiguous plan, plans missing from the pricing, tombstoned users.
+- **Months** — one month at a time (default: the latest with data). A month in progress is flagged and is not projected. `startDate`/`endDate` (up to 12 months) gives the monthly average per user over the months in which the user was active.
+- **Pool simulation** — same observed credits, two costs. Current: plan price plus overage at the configured rate, only when the reported `Overage_Enabled` is true and after capping credits at a known individual `Usage_Limit`; if the flag is unknown for users who exceed the plan, a range is shown instead of a number. Pooled: seats x seat price (default $20) with capacity seats x credits per seat (default 500, see the Kiro [credit pooling](https://kiro.dev/docs/enterprise/credit-pooling/) page), plus extra credits needed x pool overage price (default $0.04, an assumption). Defaults are saved in Settings (`/api/config/pool-pricing`); what-if values on the page are not saved.
+- **Limits** — add-on credits bought for the pool, seat counts and billing are not in the data and are not included; pooling is assumed not to change usage; the Pro free-trial credits are not modelled; the result is a comparison of observed usage, not a forecast.
+- **API** — `GET /api/usage/plan-utilization` (optional `month`, `bucket`+`tier` for the user list), `GET /api/usage/pool-simulation`, `GET`/`PUT /api/config/pool-pricing`; admin only. No ETL change and no reprocessing; each request scans the analytics table (a stored monthly summary is the upgrade if this gets slow).
 
 ## User engagement and segmentation
 

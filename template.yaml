@@ -1940,6 +1940,30 @@ Resources:
             RestApiId: !Ref ApiGateway
             Path: /api/config/tier-pricing
             Method: PUT
+        PlanUtilizationGet:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ApiGateway
+            Path: /api/usage/plan-utilization
+            Method: GET
+        PoolSimulationGet:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ApiGateway
+            Path: /api/usage/pool-simulation
+            Method: GET
+        PoolPricingGet:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ApiGateway
+            Path: /api/config/pool-pricing
+            Method: GET
+        PoolPricingPut:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ApiGateway
+            Path: /api/config/pool-pricing
+            Method: PUT
       Policies:
         - Statement:
             - Sid: ReadDataBucket

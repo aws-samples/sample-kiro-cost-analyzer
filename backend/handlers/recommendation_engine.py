@@ -127,6 +127,20 @@ class RecommendationResult:
     summary: RecommendationSummary
 
 
+# Current Kiro paid plans (USD/user/month, included credits) and the add-on
+# price per credit. A default only: it is never written to SSM by itself.
+# Kiro Free is out of scope for KCA.
+DEFAULT_PLAN_CATALOGUE = {
+    "tiers": {
+        "PRO": {"monthlyPrice": 20, "includedCredits": 1000},
+        "PRO_PLUS": {"monthlyPrice": 40, "includedCredits": 2000},
+        "PRO_MAX": {"monthlyPrice": 100, "includedCredits": 5000},
+        "POWER": {"monthlyPrice": 200, "includedCredits": 10000},
+    },
+    "overagePricePerCredit": 0.04,
+}
+
+
 def validate_pricing_config(config_dict: dict) -> tuple[bool, str]:
     """Validate a raw pricing config dict.
 

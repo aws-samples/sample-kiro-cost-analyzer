@@ -6,11 +6,11 @@ import Button from '@cloudscape-design/components/button';
 import SpaceBetween from '@cloudscape-design/components/space-between';
 import Container from '@cloudscape-design/components/container';
 import Header from '@cloudscape-design/components/header';
-import Flashbar, { type FlashbarProps } from '@cloudscape-design/components/flashbar';
 import Box from '@cloudscape-design/components/box';
 import { get, put, ApiError } from '../api/client';
 import { useI18n } from '../i18n/useI18n';
 import SkeletonLoader from './SkeletonLoader';
+import SaveFeedback, { type SaveResult } from './SaveFeedback';
 import type { TierPricingResponse } from '../types';
 
 interface TierFormEntry {
@@ -25,6 +25,15 @@ interface ValidationErrors {
   general?: string;
 }
 
+// Current Kiro paid plans (USD/user/month); add-on credits cost 0.04. Defaults only:
+// nothing is saved until the admin presses Save. Kiro Free is out of scope.
+const KIRO_DEFAULT_TIERS: TierFormEntry[] = [
+  { name: 'PRO', monthlyPrice: '20', includedCredits: '1000' },
+  { name: 'PRO_PLUS', monthlyPrice: '40', includedCredits: '2000' },
+  { name: 'PRO_MAX', monthlyPrice: '100', includedCredits: '5000' },
+  { name: 'POWER', monthlyPrice: '200', includedCredits: '10000' },
+];
+
 export default function PricingSettingsPanel() {
   const { t } = useI18n();
 
@@ -33,7 +42,7 @@ export default function PricingSettingsPanel() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<ValidationErrors>({ tiers: {} });
-  const [flashItems, setFlashItems] = useState<FlashbarProps.MessageDefinition[]>([]);
+  const [saveResult, setSaveResult] = useState<SaveResult | null>(null);
   const [notConfigured, setNotConfigured] = useState(false);
 
   const fetchConfig = useCallback(async () => {
@@ -128,10 +137,11 @@ export default function PricingSettingsPanel() {
   };
 
   const handleSubmit = async () => {
+    setSaveResult(null);
     if (!validate()) return;
 
     setSaving(true);
-    setFlashItems([]);
+    setSaveResult(null);
 
     const tiersPayload: Record<string, { monthlyPrice: number; includedCredits: number }> = {};
     for (const tier of tiers) {
@@ -147,15 +157,7 @@ export default function PricingSettingsPanel() {
         overagePricePerCredit: parseFloat(overageRate),
       });
       setNotConfigured(false);
-      setFlashItems([
-        {
-          type: 'success',
-          content: t('tierPricing.success'),
-          dismissible: true,
-          onDismiss: () => setFlashItems([]),
-          id: 'pricing-save-success',
-        },
-      ]);
+      setSaveResult({ type: 'success', text: t('tierPricing.success') });
       setErrors({ tiers: {} });
     } catch (err) {
       if (err instanceof ApiError) {
@@ -210,11 +212,7 @@ export default function PricingSettingsPanel() {
               <Box variant="p">{t('tierPricing.empty')}</Box>
               <Button
                 onClick={() => {
-                  setTiers([
-                    { name: 'PRO', monthlyPrice: '20', includedCredits: '1000' },
-                    { name: 'PRO_PLUS', monthlyPrice: '40', includedCredits: '2000' },
-                    { name: 'POWER', monthlyPrice: '200', includedCredits: '10000' },
-                  ]);
+                  setTiers(KIRO_DEFAULT_TIERS);
                   setOverageRate('0.04');
                   setNotConfigured(false);
                 }}
@@ -236,13 +234,13 @@ export default function PricingSettingsPanel() {
         </Header>
       }
     >
-      <Flashbar items={flashItems} />
       <Form
         actions={
           <SpaceBetween direction="horizontal" size="xs">
             <Button variant="primary" onClick={handleSubmit} loading={saving}>
               {saving ? t('tierPricing.saving') : t('tierPricing.save')}
             </Button>
+            <SaveFeedback result={saveResult} />
           </SpaceBetween>
         }
         errorText={errors.general}
@@ -303,11 +301,22 @@ export default function PricingSettingsPanel() {
             </Container>
           ))}
 
-          {tiers.length < 10 && (
-            <Button onClick={addTier} iconName="add-plus">
-              {t('tierPricing.addTier')}
+          <SpaceBetween size="xs" direction="horizontal">
+            {tiers.length < 10 && (
+              <Button onClick={addTier} iconName="add-plus">
+                {t('tierPricing.addTier')}
+              </Button>
+            )}
+            <Button
+              onClick={() => {
+                setTiers(KIRO_DEFAULT_TIERS);
+                setOverageRate('0.04');
+                setErrors({ tiers: {} });
+              }}
+            >
+              {t('tierPricing.loadKiroDefaults')}
             </Button>
-          )}
+          </SpaceBetween>
 
           <FormField
             label={t('tierPricing.overageRate')}

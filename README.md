@@ -39,7 +39,7 @@ See [docs/features.md](docs/features.md) for the full walkthrough with screensho
 
 ## Architecture
 
-![Architecture diagram showing the frontend React SPA connecting to Amazon API Gateway and AWS Lambda backend, which integrates with Amazon DynamoDB, Amazon S3, Amazon Cognito, and a Git-Kiro Correlation Agent using Amazon Bedrock AgentCore and Claude Sonnet 4.6 with GitHub and GitLab tools](docs/architecture.png)
+![Architecture diagram: users reach the frontend on Amazon CloudFront and Amazon S3 and sign in with Amazon Cognito; Amazon API Gateway, authorized by Cognito, calls the Backend API Lambda, which reads and writes Amazon DynamoDB, the S3 data bucket and SSM Parameter Store and invokes a Correlation Worker Lambda; the worker calls the Git-Kiro Correlation Agent on Amazon Bedrock AgentCore Runtime with Claude Sonnet 4.6, a GitHub Tool through AgentCore Gateway, a GitLab Tool over HTTPS and a Kiro Data Tool Lambda that queries DynamoDB; an EventBridge Scheduler starts the Step Functions ETL pipeline, which reads the Kiro source S3 bucket and runs ListFiles, a Distributed Map of Parse and Writer, RecordStatus, ListUncategorized, a Map of CategorizePrompt calling Bedrock Claude Haiku 4.5 with a guardrail, and ReconcileUsers against IAM Identity Center](docs/architecture.png)
 
 Full component layout, the ETL and Git-Kiro correlation data flows, the DynamoDB schema, and the design decisions behind them live in [docs/architecture.md](docs/architecture.md).
 
