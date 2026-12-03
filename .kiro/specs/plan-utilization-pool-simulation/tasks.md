@@ -7,14 +7,14 @@ Backend first: plan catalogue and the pure engine, then API and SSM config, then
 ## Tasks
 
 - [ ] 1. Plan catalogue and tier normalization
-  - [ ] 1.1 Add `overage_allowed` to `TierConfig`; allow `monthlyPrice` 0 and optional `overageAllowed` in `validate_pricing_config`/`parse_pricing_config` (backward compatible)
-    - _Requirements: 11.2, 11.3_
-  - [ ] 1.2 Add `DEFAULT_PLAN_CATALOGUE` (Free 0/50, Pro 20/1000, Pro+ 40/2000, Pro Max 100/5000, Power 200/10000, add-on 0.04) in `backend/handlers/recommendation_engine.py`
+  - [ ] 1.1 Confirm validation and parsing need no change; old configs stay valid
+    - _Requirements: 11.3_
+  - [ ] 1.2 Add `DEFAULT_PLAN_CATALOGUE` (Pro 20/1000, Pro+ 40/2000, Pro Max 100/5000, Power 200/10000, add-on 0.04) in `backend/handlers/recommendation_engine.py`
     - _Requirements: 11.1_
-  - [ ] 1.3 Keep recommendations and inactive subscribers correct: Free is never a target; zero-price seats give no savings
+  - [ ] 1.3 Keep recommendations and inactive subscribers unchanged (regression test)
     - _Requirements: 11.5_
-  - [ ] 1.4 Add shared `normalize_tier_code` in `layers/shared/shared/`
-    - _Requirements: 11.6_
+  - [ ] 1.4 Add shared `normalize_tier_code` in `layers/shared/shared/`; engine excludes Free-tier users and returns `excludedOutOfScope`
+    - _Requirements: 11.6, 11.8_
   - [ ] 1.5 Write tests for validation, catalogue and `normalize_tier_code`
     - _Requirements: 11.1-11.6_
 
@@ -40,7 +40,7 @@ Backend first: plan catalogue and the pure engine, then API and SSM config, then
 - [ ] 4. Frontend views
   - [ ] 4.1 Types in `frontend/src/types/index.ts` and API client functions
     - _Requirements: 3, 7_
-  - [ ] 4.2 `tierNames.ts` helper; use it in `UsageTable` and recommendation texts; Pro Max and Free names
+  - [ ] 4.2 `tierNames.ts` helper; use it in `UsageTable` and recommendation texts; Pro Max name
     - _Requirements: 11.7_
   - [ ] 4.3 `PlanGovernanceTable`, `UtilizationByPlanChart`, `ActiveUsersByBandChart`, month selector, pooled summary card
     - _Requirements: 1.4, 5, 6_
@@ -48,7 +48,7 @@ Backend first: plan catalogue and the pure engine, then API and SSM config, then
     - _Requirements: 5.6, 3.5_
   - [ ] 4.5 `PoolSimulationPanel` with assumptions, what-if form and `PoolSettingsPanel` in Settings
     - _Requirements: 7_
-  - [ ] 4.6 `PricingSettingsPanel`: catalogue defaults, "Load Kiro defaults", price 0 and add-on off
+  - [ ] 4.6 `PricingSettingsPanel`: catalogue defaults, "Load Kiro defaults", four-tier defaults
     - _Requirements: 11.4_
   - [ ] 4.7 New "Plan governance" tab in `DashboardPage.tsx`; check `chart-components` dependency
     - _Requirements: 5_

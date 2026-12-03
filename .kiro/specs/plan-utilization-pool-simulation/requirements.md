@@ -152,26 +152,26 @@ Before enabling credit pooling, an admin needs to know whether people actually c
 
    | Tier code | Name | Price (USD/user/month) | Included credits | Add-on credits |
    |---|---|---|---|---|
-   | `FREE` (code unconfirmed) | Kiro Free | 0 | 50 | not available |
    | `PRO` | Kiro Pro | 20 | 1,000 | 0.04/credit |
    | `PRO_PLUS` | Kiro Pro+ | 40 | 2,000 | 0.04/credit |
    | `PRO_MAX` | Kiro Pro Max | 100 | 5,000 | 0.04/credit |
    | `POWER` | Kiro Power | 200 | 10,000 | 0.04/credit |
 
-2. THE default `overagePricePerCredit` SHALL be 0.04 and SHALL apply to paid tiers only. A tier with no add-on (Free) SHALL have `overageAllowed: false`: credits above its allowance SHALL be shown as "not purchasable", never priced.
-3. THE backend (`validate_pricing_config`, `parse_pricing_config`, `TierConfig`) SHALL accept `monthlyPrice` 0 and the optional field `overageAllowed` (default true) without breaking existing stored configs. Existing SSM values SHALL NOT be overwritten; the catalogue is a default and a "Load Kiro defaults" action.
-4. THE `PricingSettingsPanel` defaults SHALL offer the full catalogue (replacing the three-tier suggestion) and its validation SHALL allow a price of 0 for a tier with `overageAllowed` false.
-5. THE recommendation engine SHALL keep its behavior: Free SHALL NOT be a recommended target and SHALL NOT receive upgrade or inactive-subscriber savings (a $0 seat wastes nothing). Tier order SHALL follow ascending `monthlyPrice`, so Pro Max sits between Pro+ and Power.
+2. THE default `overagePricePerCredit` SHALL be 0.04.
+3. THE backend validation and parsing SHALL keep their current rules; existing stored configs SHALL stay valid and SHALL NOT be overwritten. The catalogue is a default and a "Load Kiro defaults" action only.
+4. THE `PricingSettingsPanel` defaults SHALL offer the four-tier catalogue (replacing the three-tier suggestion).
+5. THE recommendation engine SHALL keep its behavior. Tier order SHALL follow ascending `monthlyPrice`, so Pro Max sits between Pro+ and Power.
 6. THE ETL normalizer SHALL keep passing the raw tier through; tier matching SHALL be case-insensitive and trim whitespace, and SHALL accept display-style names (`Pro Max`, `PRO-MAX`) by mapping to the code via one shared function `normalize_tier_code` (space, hyphen and `+` mapped to `_`, `+` to `_PLUS`).
-7. THE frontend SHALL show the tier display name (i18n, EN and PT-BR) wherever a tier code is shown in the new views, and the `UsageTable` tier column and `TierBadge`-related recommendation texts SHALL resolve Pro Max and Free names the same way. An unknown code SHALL be shown as received.
-8. THE free trial of Pro (500 trial credits, 12 months) SHALL NOT be modelled (Open Question 2a).
+7. THE frontend SHALL show the tier display name (i18n, EN and PT-BR) wherever a tier code is shown in the new views, and the `UsageTable` tier column and `TierBadge`-related recommendation texts SHALL resolve the Pro Max name the same way. An unknown code SHALL be shown as received.
+8. Kiro Free is out of scope for KCA. WHEN a CSV row carries the Free tier (`FREE`, matched after `normalize_tier_code`) THEN THE Utilization_Engine SHALL exclude that user from every count, chart, table and simulation of this feature, and SHALL NOT show Free as a plan or add it to `unknownTier`. THE response SHALL expose `excludedOutOfScope` (user count only) so totals can be reconciled with `/api/usage`.
+9. THE free trial of Pro (500 trial credits, 12 months) SHALL NOT be modelled (Open Question 2a).
 
 ---
 
 ## Open Questions (with defaults)
 
 1. **Pending source.** KCA has no console subscription status. Default: Pending = subscribers whose latest known tier (any earlier month, or the lifetime scan) is an Individual_Tier and who have no activity in the selected month. People who never appeared in any CSV are invisible. A later option is a user-list source (IAM Identity Center / Kiro user list export).
-2. **CSV tier codes.** The ETL normalizer comment lists `PRO`, `PRO_PLUS`, `PRO_MAX`, `POWER`, `POOLING`. The code for Kiro Free is not known (`FREE` is assumed). Default: match tier names case-insensitively against Pricing_Config; an unseen code goes to `unknownTier` (Requirement 2.6), never to a plan. Confirm both codes with a real CSV.
+2. **CSV tier codes.** The ETL normalizer comment lists `PRO`, `PRO_PLUS`, `PRO_MAX`, `POWER`, `POOLING`. Default: match tier names case-insensitively against Pricing_Config; an unseen code goes to `unknownTier` (Requirement 2.6), never to a plan. Confirm the codes with a real CSV.
 2a. **Free trial.** The plan page shows 500 trial credits for 12 months on the first upgrade to Pro. Default: out of scope. The CSV is not known to expose trial credits, so a trial user's allowance would be unknown. Such users are not detected; the assumption is listed in the UI (Requirement 7.9).
 3. **Multi-month range.** Default: month-by-month average of per-user credits (Requirement 1.2). Option: only single month in the first release.
 4. **Pool overage price.** Default 0.04/credit (add-on price), shown as an assumption and configurable.

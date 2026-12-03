@@ -2,7 +2,7 @@
 
 ## Overview
 
-The feature answers one question before an admin enables credit pooling: do people consume the credits of their individual plan? It adds a new dashboard tab "Plan governance" with three views inspired by the customer dashboard (governance table, utilization by plan as horizontal stacked bars, active users by band and plan as vertical stacked bars), a drill-down, and a pool simulation. It also adds the full Kiro plan catalogue (Free, Pro, Pro+, Pro Max, Power) to the tier configuration.
+The feature answers one question before an admin enables credit pooling: do people consume the credits of their individual plan? It adds a new dashboard tab "Plan governance" with three views inspired by the customer dashboard (governance table, utilization by plan as horizontal stacked bars, active users by band and plan as vertical stacked bars), a drill-down, and a pool simulation. It also adds the full Kiro plan catalogue (Pro, Pro+, Pro Max, Power) to the tier configuration.
 
 **Backend decision.** A new read-only aggregation endpoint is needed. The existing `/api/usage` returns lifetime or range totals per user, not per calendar month, and has no bucket, pending or simulation logic. Doing the bucketing in the browser would require shipping every user's per-month credits to the client and would duplicate the tier/limit rules of `finalize_user_entry`. The ETL and the stored schema do not change: every number comes from existing `STATS#DAILY#` items (including per-row pooled/individual segments written by the credit-pooling feature).
 
@@ -49,11 +49,11 @@ A pre-computed `STATS#MONTHLY#` item would be faster but needs an ETL change and
 
 ### 1. Plan catalogue (Requirement 11)
 
-- `backend/handlers/recommendation_engine.py`: `TierConfig` gets `overage_allowed: bool = True`. `validate_pricing_config` accepts `monthlyPrice >= 0` (today it requires positive) and optional boolean `overageAllowed`. `parse_pricing_config` fills the default. `compute_recommendations` and `compute_inactive_subscribers` skip tiers with `overage_allowed` false as recommended target and skip zero-price seats in the savings math.
+- `backend/handlers/recommendation_engine.py`: no change to `TierConfig` or validation; only the default catalogue is added.
 - Default catalogue constant `DEFAULT_PLAN_CATALOGUE` (one place, in `recommendation_engine.py`), used by the new handler as a fallback hint only. It is not written to SSM automatically.
-- `frontend/src/components/PricingSettingsPanel.tsx`: the "Add Tier" empty-state defaults become the catalogue, a "Load Kiro defaults" button fills the form without saving, and the credits/price validation allows 0 for a tier with add-on off. Overage rate default `0.04`.
+- `frontend/src/components/PricingSettingsPanel.tsx`: the "Add Tier" empty-state defaults become the catalogue, a "Load Kiro defaults" button fills the form without saving, and validation is unchanged. Overage rate default `0.04`.
 - `etl/normalizer.py`: no schema change. A shared helper `normalize_tier_code(raw)` in `layers/shared/shared/` (upper, trim, `Pro Max`/`PRO-MAX` to `PRO_MAX`, `Pro+` to `PRO_PLUS`) is used by the engine when matching Pricing_Config. Stored data is not rewritten.
-- `frontend/src/utils/tierNames.ts`: `tierDisplayName(code, t)` with i18n keys `planUtilization.tier.FREE|PRO|PRO_PLUS|PRO_MAX|POWER|POOLING`. Used by the new views, by `UsageTable` and by the recommendation texts. `TierBadge` shows an upgrade/downgrade badge and carries no tier name, so it only needs its recommendation text to resolve Pro Max (no code change besides the shared name helper where the tier is displayed).
+- `frontend/src/utils/tierNames.ts`: `tierDisplayName(code, t)` with i18n keys `planUtilization.tier.PRO|PRO_PLUS|PRO_MAX|POWER|POOLING`. Used by the new views, by `UsageTable` and by the recommendation texts. `TierBadge` shows an upgrade/downgrade badge and carries no tier name, so it only needs its recommendation text to resolve Pro Max (no code change besides the shared name helper where the tier is displayed).
 
 ### 2. Utilization_Engine (`backend/handlers/plan_utilization_engine.py`)
 
@@ -142,12 +142,12 @@ No new DynamoDB attribute. Existing fields used: `STATS#DAILY#` items (`individu
 {"seatPrice": 20, "creditsPerSeat": 500, "poolOveragePricePerCredit": 0.04}
 ```
 
-`tier-pricing` gains optional `overageAllowed` per tier; existing values stay valid.
+`tier-pricing` is unchanged; existing values stay valid.
 
 ### Formulas
 
 - `utilization = individualCredits / includedCredits(tier)`.
-- Current cost (user) = `monthlyPrice + overage * rate` when `overageEnabled` and `overageAllowed`; `monthlyPrice` when overage is disabled (credits beyond the limit are not consumed, so `credits = min(credits, limit)` if the limit is known); a range when `overageEnabled` is unknown.
+- Current cost (user) = `monthlyPrice + overage * rate` when `overageEnabled`; `monthlyPrice` when overage is disabled (credits beyond the limit are not consumed, so `credits = min(credits, limit)` if the limit is known); a range when `overageEnabled` is unknown.
 - Pooled cost = `seats * seatPrice + extraCreditsNeeded * poolOveragePrice`, with `capacity = seats * creditsPerSeat`.
 - `breakEvenCreditsPerSeat = ceil(consumed / seats)`.
 - Delta = pooled total minus current cost.
@@ -172,7 +172,7 @@ A rough illustration of the effect to be explained in the UI: a seat of Pro cost
 6. **Pending exclusion**: pending users appear in the horizontal chart only; the vertical column total equals `active`.
 7. **Unknown is not zero**: unknown tier, limit, overage flag or add-on credits yield `null`/"unknown" fields, never 0.
 8. **Simulation conservation**: `consumed` in the pool equals the sum of tier consumed credits; `spare - extra = capacity - consumed`; `spare > 0` implies `extra = 0`.
-9. **Catalogue**: Free is never a recommendation target; tiers are sorted by price.
+9. **Catalogue and scope**: tiers are sorted by price; a Free-tier user is in no tier row, bucket, pending count or simulation seat, and not in `unknownTier`; `excludedOutOfScope` counts them.
 
 ---
 
@@ -182,8 +182,8 @@ A rough illustration of the effect to be explained in the UI: a seat of Pro cost
 - Properties 1 to 9 over generated users (random tier, credits, allowances, flags).
 - Boundaries 24.99, 25, 50, 75, 100 percent; zero-credit user with a daily item vs pending.
 - Mid-month tier change, mid-month move to POOLING, ambiguous plan, unknown tier, missing pricing, tombstoned user.
-- Simulation: overage known/unknown, limit known/unknown, no add-on (Free), pool overage default 0.04, break-even.
-- Pricing validation: price 0 accepted, `overageAllowed` optional, old configs still valid; recommendation tests unchanged and green.
+- Simulation: overage known/unknown, limit known/unknown, pool overage default 0.04, break-even.
+- Pricing: old configs still valid; recommendation tests unchanged and green. A Free-tier row is excluded and counted in `excludedOutOfScope`.
 - Handler: month default, invalid `month`/`bucket`/`tier` give 400, admin-only, no PII in logs.
 - `normalize_tier_code` table (`Pro Max`, `PRO-MAX`, `pro+`, ` power `).
 
@@ -192,7 +192,7 @@ A rough illustration of the effect to be explained in the UI: a seat of Pro cost
 - Property: sum of rendered bucket counts equals row total; vertical column total equals active.
 - Click on a segment opens the drill-down with the same count.
 - Unknown values render "unknown", not 0; partial-month and no-pricing notices.
-- `PricingSettingsPanel`: "Load Kiro defaults" fills five tiers; price 0 valid for Free.
+- `PricingSettingsPanel`: "Load Kiro defaults" fills four tiers.
 - Key parity test passes.
 
 **Manual:** deploy to the demo with `make deploy` only after approval; compare tier counts with the Users tab.
@@ -203,5 +203,5 @@ A rough illustration of the effect to be explained in the UI: a seat of Pro cost
 
 - Browser-side bucketing (data volume, duplicate rules).
 - ETL monthly summary item (needs backfill).
-- Inventing add-on pool credits, Pro Max/Free behavior in CSV, trial credits.
+- Inventing add-on pool credits, Pro Max behavior in CSV, trial credits.
 - A single combined chart: the customer separates the pending view from the active view on purpose.
