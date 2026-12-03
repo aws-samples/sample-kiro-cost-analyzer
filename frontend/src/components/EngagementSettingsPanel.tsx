@@ -11,6 +11,7 @@ import Alert from '@cloudscape-design/components/alert';
 import { get, put } from '../api/client';
 import { useI18n } from '../i18n/useI18n';
 import SkeletonLoader from './SkeletonLoader';
+import SaveFeedback from './SaveFeedback';
 
 interface EngagementThresholdsResponse {
   thresholds: {
@@ -126,17 +127,6 @@ export default function EngagementSettingsPanel() {
 
   return (
     <SpaceBetween size="l">
-      {error && (
-        <Alert type="error" dismissible onDismiss={() => setError(null)}>
-          {error}
-        </Alert>
-      )}
-      {success && (
-        <Alert type="success" dismissible onDismiss={() => setSuccess(null)}>
-          {success}
-        </Alert>
-      )}
-
       <Container
         header={
           <Header variant="h2" description={t('engagement.settings.description')}>
@@ -153,10 +143,14 @@ export default function EngagementSettingsPanel() {
           </Alert>
 
           <Form
+            errorText={error}
             actions={
-              <Button variant="primary" onClick={handleSave} loading={saving}>
-                {t('engagement.settings.save')}
-              </Button>
+              <SpaceBetween size="xs" direction="horizontal">
+                <Button variant="primary" onClick={handleSave} loading={saving}>
+                  {t('engagement.settings.save')}
+                </Button>
+                <SaveFeedback result={success ? { type: 'success', text: success } : null} />
+              </SpaceBetween>
             }
           >
             <SpaceBetween size="m">

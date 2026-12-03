@@ -6,11 +6,11 @@ import Button from '@cloudscape-design/components/button';
 import SpaceBetween from '@cloudscape-design/components/space-between';
 import Container from '@cloudscape-design/components/container';
 import Header from '@cloudscape-design/components/header';
-import Flashbar, { type FlashbarProps } from '@cloudscape-design/components/flashbar';
 import Box from '@cloudscape-design/components/box';
 import { get, put, ApiError } from '../api/client';
 import { useI18n } from '../i18n/useI18n';
 import SkeletonLoader from './SkeletonLoader';
+import SaveFeedback, { type SaveResult } from './SaveFeedback';
 import type { TierPricingResponse } from '../types';
 
 interface TierFormEntry {
@@ -42,7 +42,7 @@ export default function PricingSettingsPanel() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<ValidationErrors>({ tiers: {} });
-  const [flashItems, setFlashItems] = useState<FlashbarProps.MessageDefinition[]>([]);
+  const [saveResult, setSaveResult] = useState<SaveResult | null>(null);
   const [notConfigured, setNotConfigured] = useState(false);
 
   const fetchConfig = useCallback(async () => {
@@ -137,10 +137,11 @@ export default function PricingSettingsPanel() {
   };
 
   const handleSubmit = async () => {
+    setSaveResult(null);
     if (!validate()) return;
 
     setSaving(true);
-    setFlashItems([]);
+    setSaveResult(null);
 
     const tiersPayload: Record<string, { monthlyPrice: number; includedCredits: number }> = {};
     for (const tier of tiers) {
@@ -156,15 +157,7 @@ export default function PricingSettingsPanel() {
         overagePricePerCredit: parseFloat(overageRate),
       });
       setNotConfigured(false);
-      setFlashItems([
-        {
-          type: 'success',
-          content: t('tierPricing.success'),
-          dismissible: true,
-          onDismiss: () => setFlashItems([]),
-          id: 'pricing-save-success',
-        },
-      ]);
+      setSaveResult({ type: 'success', text: t('tierPricing.success') });
       setErrors({ tiers: {} });
     } catch (err) {
       if (err instanceof ApiError) {
@@ -241,13 +234,13 @@ export default function PricingSettingsPanel() {
         </Header>
       }
     >
-      <Flashbar items={flashItems} />
       <Form
         actions={
           <SpaceBetween direction="horizontal" size="xs">
             <Button variant="primary" onClick={handleSubmit} loading={saving}>
               {saving ? t('tierPricing.saving') : t('tierPricing.save')}
             </Button>
+            <SaveFeedback result={saveResult} />
           </SpaceBetween>
         }
         errorText={errors.general}

@@ -10,6 +10,7 @@ import Alert from '@cloudscape-design/components/alert';
 import { get, put, ApiError } from '../api/client';
 import { useI18n } from '../i18n/useI18n';
 import SkeletonLoader from './SkeletonLoader';
+import SaveFeedback from './SaveFeedback';
 import type { PoolConfig } from '../types';
 
 type Form = Record<keyof PoolConfig, string>;
@@ -70,9 +71,15 @@ export default function PoolSettingsPanel() {
 
   return (
     <Container header={<Header variant="h2" description={t('poolPricing.description')}>{t('poolPricing.title')}</Header>}>
-      <Form actions={<Button variant="primary" onClick={save} loading={saving}>{t('poolPricing.save')}</Button>}>
+      <Form
+        actions={
+          <SpaceBetween size="xs" direction="horizontal">
+            <Button variant="primary" onClick={save} loading={saving}>{t('poolPricing.save')}</Button>
+            <SaveFeedback result={message} />
+          </SpaceBetween>
+        }
+      >
         <SpaceBetween size="m">
-          {message && <Alert type={message.type}>{message.text}</Alert>}
           {field('seatPrice', t('poolPricing.seatPrice'))}
           {field('creditsPerSeat', t('poolPricing.creditsPerSeat'))}
           {field('poolOveragePricePerCredit', t('poolPricing.overagePrice'))}
