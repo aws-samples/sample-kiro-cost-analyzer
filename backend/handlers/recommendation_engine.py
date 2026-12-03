@@ -327,6 +327,7 @@ def compute_inactive_subscribers(
     pricing: PricingConfig,
     today: str,
     threshold_days: int = 30,
+    max_days: int | None = None,
 ) -> list[InactiveSubscriber]:
     """Identify paid subscribers with no activity for at least ``threshold_days``.
 
@@ -349,6 +350,9 @@ def compute_inactive_subscribers(
             handler controls the clock.
         threshold_days: Minimum days of inactivity to flag. Default 30
             mirrors the existing ``engagement-thresholds`` Dormant cutoff.
+        max_days: When set, users idle for MORE than this many days are
+            dropped (they most likely left the company). Users with no
+            ``last_active_date`` are still flagged. ``None`` means no cap.
 
     Returns:
         List of inactive subscribers sorted by ``annual_wasted_cost``
@@ -381,6 +385,8 @@ def compute_inactive_subscribers(
             else:
                 days_inactive = (today_date - last).days
                 if days_inactive < threshold_days:
+                    continue
+                if max_days is not None and days_inactive > max_days:
                     continue
 
         annual_wasted_cost = tier.monthly_price * Decimal("12")

@@ -273,6 +273,20 @@ class TestInactiveSubscribers:
         assert flagged.annual_wasted_cost == Decimal("480")
         assert flagged.current_monthly_cost == Decimal("40")
 
+    def test_user_idle_over_max_days_is_hidden(
+        self, pricing_three_tier: PricingConfig
+    ) -> None:
+        """max_days is an inclusive upper bound; never-seen users stay."""
+        users = [
+            _inactive_input(user_id="at-90", tier="PRO", last_active="2026-02-25"),
+            _inactive_input(user_id="at-91", tier="PRO", last_active="2026-02-24"),
+            _inactive_input(user_id="never", tier="PRO", last_active=None),
+        ]
+        result = compute_inactive_subscribers(
+            users, pricing_three_tier, today="2026-05-26", max_days=90
+        )
+        assert sorted(r.user_id for r in result) == ["at-90", "never"]
+
     def test_user_inactive_below_threshold_is_not_flagged(
         self, pricing_three_tier: PricingConfig
     ) -> None:

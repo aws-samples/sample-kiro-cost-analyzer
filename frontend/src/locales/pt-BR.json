@@ -668,7 +668,7 @@
   "recommendations.filter.all": "Todas",
   "recommendations.filter.downgrade": "Downgrade",
   "recommendations.filter.upgrade": "Upgrade",
-  "recommendations.inactive.description": "Assinantes sem atividade nos últimos {{days}} dias. Custo anual total se a inatividade continuar: {{wasted}}.",
+  "recommendations.inactive.description": "Assinantes sem atividade nos últimos {{days}} dias. Pessoas inativas há mais de {{maxDays}} dias ficam ocultas (provavelmente saíram). Custo anual total se a inatividade continuar: {{wasted}}.",
   "recommendations.inactive.empty.description": "Todos os assinantes pagos geraram atividade nos últimos {{days}} dias.",
   "recommendations.inactive.empty.title": "Nenhum assinante inativo",
   "recommendations.inactive.header.annualWastedCost": "Custo anual se a inatividade continuar",

@@ -1176,8 +1176,15 @@ Resources:
         Variables:
           IDENTITY_STORE_ID: !Ref IdentityStoreId
           USER_NAMES_TABLE: !Ref UserNamesTable
+          ANALYTICS_TABLE: !Ref AnalyticsTable
       Policies:
         - Statement:
+            - Sid: AnalyticsTableScan
+              Effect: Allow
+              Action:
+                - dynamodb:Scan
+              Resource:
+                - !GetAtt AnalyticsTable.Arn
             - Sid: UserNamesTableAccess
               Effect: Allow
               Action:

@@ -525,6 +525,7 @@ export interface InactiveSummary {
   totalInactive: number;
   totalAnnualWastedCost: number;
   thresholdDays: number;
+  maxDays?: number;
 }
 
 export interface TierRecommendationsResponse {

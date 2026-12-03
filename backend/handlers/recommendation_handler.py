@@ -39,6 +39,11 @@ logger = logging.getLogger(__name__)
 
 SSM_PARAM_PATH = "/kiro-cost-analyzer/tier-pricing"
 
+# Inactive subscribers idle for more than this many days are hidden: they
+# most likely left the organization. shortcut: constant, no settings page
+# exists for it; move to engagement-thresholds if admins need to tune it.
+INACTIVE_MAX_DAYS = 90
+
 
 def _get_ssm_client(ssm_client=None):
     """Return the provided client or create a new SSM client."""
@@ -298,7 +303,7 @@ def handle_get_recommendations(query_params: dict, dynamodb_resource=None, ssm_c
         )
 
     inactive_subscribers = compute_inactive_subscribers(
-        inactive_inputs, pricing, today=today.isoformat()
+        inactive_inputs, pricing, today=today.isoformat(), max_days=INACTIVE_MAX_DAYS
     )
 
     # Serialize to JSON-safe format
@@ -353,6 +358,7 @@ def handle_get_recommendations(query_params: dict, dynamodb_resource=None, ssm_c
             sum((s.annual_wasted_cost for s in inactive_subscribers), Decimal("0"))
         ),
         "thresholdDays": 30,
+        "maxDays": INACTIVE_MAX_DAYS,
     }
 
     return {

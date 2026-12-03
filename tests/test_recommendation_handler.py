@@ -11,6 +11,7 @@ active days rather than calendar days.
 from __future__ import annotations
 
 import os
+from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
@@ -217,12 +218,19 @@ class TestInactiveSubscribersResponse:
                             "userId": "u-stale",
                             "subscriptionTier": "PRO_PLUS",
                             "displayName": "Stale User",
-                        }
+                        },
+                        {
+                            "userId": "u-gone",
+                            "subscriptionTier": "PRO",
+                            "displayName": "Gone User",
+                        },
                     ]
                 },
             ]
             repo.scan_activity_summaries.return_value = {
-                "u-stale": {"lastActiveDate": "2026-04-01"}
+                "u-stale": {"lastActiveDate": (date.today() - timedelta(days=45)).isoformat()},
+                # Idle over 90 days: most likely left, so it is hidden.
+                "u-gone": {"lastActiveDate": (date.today() - timedelta(days=200)).isoformat()},
             }
 
             resp = handle_get_recommendations(
@@ -230,6 +238,7 @@ class TestInactiveSubscribersResponse:
                 ssm_client=mock_ssm,
             )
 
+        assert resp["inactiveSummary"]["maxDays"] == 90
         assert "inactiveSubscribers" in resp
         assert "inactiveSummary" in resp
         assert resp["inactiveSummary"]["thresholdDays"] == 30

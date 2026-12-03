@@ -18,8 +18,13 @@ from moto import mock_aws
 
 
 @pytest.fixture
-def user_names_table():
+def user_names_table(monkeypatch):
     """Create a UserNamesTable populated with three users in different states."""
+    # The handler builds its own boto3 resource: pin the region to the one
+    # moto created the table in, or an ambient AWS_DEFAULT_REGION breaks it.
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    monkeypatch.delenv("AWS_REGION", raising=False)
+    monkeypatch.delenv("ANALYTICS_TABLE", raising=False)
     with mock_aws():
         os.environ["IDENTITY_STORE_ID"] = "d-test"
         os.environ["USER_NAMES_TABLE"] = "TestUserNamesTable"
@@ -187,3 +192,40 @@ def test_empty_idc_list_does_not_tombstone_anyone(user_names_table):
     # The active user was not flipped to tombstoned.
     item = user_names_table.get_item(Key={"userId": "u-active"})["Item"]
     assert item["status"] == "ACTIVE"
+
+
+def test_unnamed_analytics_user_missing_from_idc_is_tombstoned(user_names_table, monkeypatch):
+    """A user with analytics but no UserNamesTable row (never resolved, left
+    IDC) must be tombstoned; one still in IDC must not."""
+    from etl.reconcile_users_handler import reconcile_users_handler
+
+    monkeypatch.setenv("ANALYTICS_TABLE", "TestAnalyticsTable")
+    ddb = boto3.resource("dynamodb", region_name="us-east-1")
+    analytics = ddb.create_table(
+        TableName="TestAnalyticsTable",
+        KeySchema=[
+            {"AttributeName": "PK", "KeyType": "HASH"},
+            {"AttributeName": "SK", "KeyType": "RANGE"},
+        ],
+        AttributeDefinitions=[
+            {"AttributeName": "PK", "AttributeType": "S"},
+            {"AttributeName": "SK", "AttributeType": "S"},
+        ],
+        BillingMode="PAY_PER_REQUEST",
+    )
+    for uid in ("u-ghost", "u-new-in-idc", "u-active"):
+        analytics.put_item(Item={"PK": f"USER#{uid}", "SK": "ACTIVITY_SUMMARY"})
+        analytics.put_item(Item={"PK": f"USER#{uid}", "SK": "STATS#DAILY#2026-03-01"})
+
+    with patch("boto3.client") as mock_boto_client:
+        mock_boto_client.return_value = _make_idc_client(
+            ["u-active", "u-pre-feature", "u-tombstoned", "u-new-in-idc"]
+        )
+        result = reconcile_users_handler({}, None)
+
+    assert result["status"] == "ok"
+    ghost = user_names_table.get_item(Key={"userId": "u-ghost"})["Item"]
+    assert ghost["status"] == "TOMBSTONED"
+    assert "tombstonedAt" in ghost
+    new = user_names_table.get_item(Key={"userId": "u-new-in-idc"})["Item"]
+    assert new["status"] == "ACTIVE"

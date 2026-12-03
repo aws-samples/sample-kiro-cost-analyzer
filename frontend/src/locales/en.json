@@ -668,7 +668,7 @@
   "recommendations.filter.all": "All",
   "recommendations.filter.downgrade": "Downgrade",
   "recommendations.filter.upgrade": "Upgrade",
-  "recommendations.inactive.description": "Subscribers without activity for the last {{days}} days. Total annual cost if inactivity continues: {{wasted}}.",
+  "recommendations.inactive.description": "Subscribers without activity for the last {{days}} days. People idle for more than {{maxDays}} days are hidden (they likely left). Total annual cost if inactivity continues: {{wasted}}.",
   "recommendations.inactive.empty.description": "All paid subscribers have generated activity within the last {{days}} days.",
   "recommendations.inactive.empty.title": "No inactive subscribers",
   "recommendations.inactive.header.annualWastedCost": "Annual cost if inactivity continues",
