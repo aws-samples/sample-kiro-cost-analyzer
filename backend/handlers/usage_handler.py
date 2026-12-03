@@ -125,6 +125,37 @@ def _format_user(user: dict) -> dict:
     }
 
 
+def _add_plan_facts(users: list[dict], raw_users: list[dict], query_params: dict) -> None:
+    """Add plan name, allowance, % of plan and band to each user (None when unknown).
+
+    The allowance comes from the plan pricing in SSM. For a window longer than
+    about a month it is scaled by whole months (shortcut: a window under 45 days
+    counts as one month; use the Plan governance tab for exact months).
+    """
+    for u in users:
+        u.update({"planCode": None, "allowanceCredits": None, "planUtilizationPct": None, "planBand": None})
+    try:
+        try:
+            from handlers.plan_utilization_handler import _read_pricing_config, parse_pricing_config, engine
+        except ImportError:
+            from backend.handlers.plan_utilization_handler import _read_pricing_config, parse_pricing_config, engine
+        config = _read_pricing_config()
+        if config is None:
+            return
+        pricing = parse_pricing_config(config)
+        start, end = query_params.get("startDate"), query_params.get("endDate")
+        days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1 if start and end else 30
+        months = max(1.0, float(round(days / 30)))
+        by_id = {r.get("userId"): r for r in raw_users}
+        for u in users:
+            raw = by_id.get(u["userId"], {})
+            if raw.get("planAmbiguous") or raw.get("subscriptionModel") == "pooling":
+                continue
+            u.update(engine.plan_facts(raw, pricing, months))
+    except Exception:  # pricing missing or unreadable: the columns stay unknown
+        return
+
+
 def _handle_single_user_usage(repo, user_id: str, query_params: dict) -> dict:
     """Return usage data scoped to a single user (for non-admin access).
 
@@ -261,6 +292,8 @@ def handle_usage(query_params: dict, dynamodb_resource=None) -> dict:
     # page-derived summary only when the repository does not provide one
     # (e.g. older test doubles), preserving backward compatibility.
     summary = result.get("summary") or _compute_summary(users)
+
+    _add_plan_facts(users, result.get("users", []), query_params)
 
     period: dict = {}
     if query_params.get("startDate"):

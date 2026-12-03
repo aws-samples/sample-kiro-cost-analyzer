@@ -327,6 +327,7 @@ class TestHandleUsage:
             "tombstoned",
             "pooledCredits", "individualCredits", "subscriptionModel",
             "usageLimit", "hasIndividualLimit",
+            "planCode", "allowanceCredits", "planUtilizationPct", "planBand",
         }
         assert set(user.keys()) == expected_keys
 
