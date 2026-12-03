@@ -58,7 +58,6 @@ def _to_dynamo_record(rec, metadata: dict) -> dict:
         "totalInteractions": rec.totalMessages + rec.chatConversations,
         "clientType": rec.clientType,
         "subscriptionTier": rec.subscriptionTier,
-        "overageEnabled": rec.overageEnabled,
         "overageCap": rec.overageCap,
         "profileId": rec.profileId,
         "displayName": rec.displayName,
@@ -67,6 +66,12 @@ def _to_dynamo_record(rec, metadata: dict) -> dict:
         "accountId": metadata.get("account_id", ""),
         "newUser": rec.newUser,
     }
+    # Only a reported Overage_Enabled is persisted; absent stays unknown.
+    if rec.overageReported:
+        record["overageEnabled"] = rec.overageEnabled
+    # Absent Usage_Limit stays absent (unknown); never default it to 0.
+    if rec.usageLimit is not None:
+        record["usageLimit"] = rec.usageLimit
     if rec.modelMessages:
         record["modelMessages"] = rec.modelMessages
     return record

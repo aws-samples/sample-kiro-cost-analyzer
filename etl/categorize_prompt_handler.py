@@ -10,13 +10,17 @@ from __future__ import annotations
 
 import json
 import os
+import time
 
 import boto3
 from prompt_categorizer import PromptCategorizer
 from shared.analytics_writer import AnalyticsWriter
+from shared.categories import CATEGORY_BLOCKED, GUARDRAIL_RULE_UNKNOWN
 from shared.structured_logger import StructuredLogger
 from shared.sk_normalizer import normalize_sk_value
 
+
+_WRITE_MARGIN_SECONDS = 10
 
 # Lazy-initialized singleton for the categorizer (reuse across invocations)
 _categorizer: PromptCategorizer | None = None
@@ -61,7 +65,7 @@ def _read_prompt_from_s3(request_id: str, s3_client=None) -> str:
     return body.get("prompt", "")
 
 
-def categorize_prompt_handler(event, context):  # noqa: ARG001 - Lambda handler contract requires context parameter
+def categorize_prompt_handler(event, context):
     """CategorizePrompt Lambda entry point.
 
     Event from Map Standard::
@@ -108,12 +112,19 @@ def categorize_prompt_handler(event, context):  # noqa: ARG001 - Lambda handler 
 
         # 2. Categorize
         categorizer = _get_categorizer()
-        category = categorizer.categorize(prompt_text)
+        # Leave time for the DynamoDB writes after the Bedrock retries.
+        deadline = None
+        if context is not None:
+            deadline = time.monotonic() + max(
+                0.0, context.get_remaining_time_in_millis() / 1000 - _WRITE_MARGIN_SECONDS
+            )
+        category, guardrail_rules = categorizer.categorize_detailed(prompt_text, deadline)
 
         logger.info(
             "Prompt categorized",
             requestId=request_id,
             category=category,
+            guardrailRules=guardrail_rules,
         )
 
         # 3. Update DynamoDB — SET category on the prompt item
@@ -121,11 +132,23 @@ def categorize_prompt_handler(event, context):  # noqa: ARG001 - Lambda handler 
         dynamodb = boto3.resource("dynamodb")
         table = dynamodb.Table(table_name)
 
-        table.update_item(
-            Key={"PK": pk, "SK": sk},
-            UpdateExpression="SET category = :cat",
-            ExpressionAttributeValues={":cat": category},
-        )
+        blocked = category == CATEGORY_BLOCKED
+        if blocked:
+            # Rule names only (policy/filter type, confidence): never prompt text.
+            table.update_item(
+                Key={"PK": pk, "SK": sk},
+                UpdateExpression="SET category = :cat, guardrailRules = :rules",
+                ExpressionAttributeValues={
+                    ":cat": category,
+                    ":rules": guardrail_rules or [GUARDRAIL_RULE_UNKNOWN],
+                },
+            )
+        else:
+            table.update_item(
+                Key={"PK": pk, "SK": sk},
+                UpdateExpression="SET category = :cat",
+                ExpressionAttributeValues={":cat": category},
+            )
 
         # 4. Increment category counter via AnalyticsWriter
         data_bucket = os.environ.get("DATA_BUCKET", "")
@@ -139,6 +162,10 @@ def categorize_prompt_handler(event, context):  # noqa: ARG001 - Lambda handler 
             normalize_sk_value(category),
             category,
         )
+        if blocked:
+            writer.increment_guardrail_rule_count(
+                user_id, (guardrail_rules or [GUARDRAIL_RULE_UNKNOWN])[0]
+            )
 
         logger.info(
             "DynamoDB updated",

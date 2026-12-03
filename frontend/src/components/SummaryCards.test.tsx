@@ -37,4 +37,19 @@ describe('SummaryCards', () => {
     // The totalUsers slot shows an em-dash when there is no summary.
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
   });
+
+  it('shows pooled and individual observed credits only when pooled usage exists', () => {
+    const base: UsageSummary = {
+      totalUsers: 2,
+      totalCredits: 1250,
+      totalOverageCredits: 0,
+      averageCreditsPerUser: 625,
+    };
+    const { unmount } = renderCards(base);
+    expect(screen.queryByText('Pooled Credits (observed)')).not.toBeInTheDocument();
+    unmount();
+    renderCards({ ...base, totalPooledCredits: 250, totalIndividualCredits: 1000 });
+    expect(screen.getByText('Pooled Credits (observed)')).toBeInTheDocument();
+    expect(screen.getByText('Individual Plan Credits (observed)')).toBeInTheDocument();
+  });
 });

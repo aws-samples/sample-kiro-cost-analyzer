@@ -38,6 +38,33 @@ CATEGORY_EMPTY = "Empty"
 #: outside the allowed taxonomy or fails after retries.
 CATEGORY_CLASSIFICATION_ERROR = "Classification Error"
 
+#: Returned by :class:`PromptCategorizer` when the Bedrock guardrail
+#: intervened. This is a *state*, not a work category: read paths must keep it
+#: out of category totals and show it as its own count. The rule that blocked
+#: the prompt is stored in ``guardrailRules`` (rule names only, never text).
+CATEGORY_BLOCKED = "Blocked by Guardrail"
+
+#: Rule label used when a blocked prompt has no stored rule (records written
+#: before the trace was enabled, or a block with no usable assessment).
+GUARDRAIL_RULE_UNKNOWN = "unknown"
+
+#: SK prefix of the per-user, per-rule blocked counters.
+GUARDRAIL_STATS_SK_PREFIX = "STATS#GUARDRAIL#"
+
+
+def guardrail_rules_of(item: dict) -> list[str]:
+    """Rule names that blocked a prompt item, for the read path.
+
+    ``[]`` when the item is not blocked; ``["unknown"]`` when it is blocked but
+    has no stored rule (records written before the guardrail trace existed).
+    """
+    if item.get("category") != CATEGORY_BLOCKED:
+        return []
+    rules = item.get("guardrailRules")
+    if isinstance(rules, (list, set, tuple)) and rules:
+        return [str(r) for r in rules]
+    return [GUARDRAIL_RULE_UNKNOWN]
+
 
 # ---------------------------------------------------------------------------
 # Aggregate sets — for filtering on the read path

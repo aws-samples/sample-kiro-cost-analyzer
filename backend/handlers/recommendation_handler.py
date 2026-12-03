@@ -23,7 +23,7 @@ try:
         parse_pricing_config,
         validate_pricing_config,
     )
-    from repository.analytics_repository import AnalyticsRepository
+    from repository.analytics_repository import AnalyticsRepository, is_pooling_tier
 except ImportError:
     from backend.handlers.recommendation_engine import (
         InactiveSubscriberInput,
@@ -33,7 +33,7 @@ except ImportError:
         parse_pricing_config,
         validate_pricing_config,
     )
-    from backend.repository.analytics_repository import AnalyticsRepository
+    from backend.repository.analytics_repository import AnalyticsRepository, is_pooling_tier
 
 logger = logging.getLogger(__name__)
 
@@ -189,15 +189,31 @@ def handle_get_recommendations(query_params: dict, dynamodb_resource=None, ssm_c
         un = meta.get("userName", "")
         display_name = dn or un or u.get("displayName") or u.get("userName") or user_id
         current_tier = u.get("subscriptionTier", "")
-        total_credits = Decimal(str(u.get("totalCredits", 0)))
+        # Shared-pool users have no individual plan to change: the pool, not
+        # the user, is the spending boundary. Pool consumption is reported as
+        # observed usage only and never feeds an individual recommendation.
+        if is_pooling_tier(current_tier):
+            continue
+        # Latest day mixes models, tiers or overage values (other clients or
+        # profiles): the plan is unknown, so no recommendation is made.
+        if u.get("planAmbiguous"):
+            continue
+        # Only days under an individual plan feed the projection, so a user
+        # who migrated mid-period neither loses nor double-counts credits.
+        # Rows from before pooling support carry no split: fall back to totals.
+        total_credits = Decimal(str(u.get("individualCredits", u.get("totalCredits", 0))))
         # ``daysActive`` is incremented by ``scan_user_stats`` once per
         # STATS#DAILY# row aggregated for the user. A row only exists for
         # days where the user generated at least one event, so this is the
         # active-day signal the engine needs.
-        days_active = int(u.get("daysActive", 0))
+        days_active = int(u.get("individualDaysActive", u.get("daysActive", 0)))
 
-        # Treat users with a non-empty subscriptionTier as overage_enabled
-        overage_enabled = bool(current_tier)
+        # Use the real Overage_Enabled reported by Kiro. shortcut: rows
+        # ingested before the field was persisted have none (None), so they
+        # keep the legacy assumption (a set tier implies overage) until
+        # newer rows replace them; drop the fallback once history ages out.
+        reported_overage = u.get("overageEnabled")
+        overage_enabled = bool(current_tier) if reported_overage is None else bool(reported_overage)
 
         users.append(
             UserUsageData(
@@ -248,12 +264,21 @@ def handle_get_recommendations(query_params: dict, dynamodb_resource=None, ssm_c
                     pass
 
     inactive_inputs: list[InactiveSubscriberInput] = []
+    pooled_users = 0
+    ambiguous_users = 0
     for u in lifetime_result.get("users", []):
         user_id = u.get("userId", "")
         current_tier = u.get("subscriptionTier", "")
+        if _is_tombstoned(user_id):
+            continue
+        if u.get("planAmbiguous"):
+            ambiguous_users += 1
+            continue
         if not current_tier:
             continue
-        if _is_tombstoned(user_id):
+        # An idle pooled seat is not an individual saving: skip pooled users.
+        if is_pooling_tier(current_tier):
+            pooled_users += 1
             continue
 
         meta = metadata_map.get(user_id, {})
@@ -336,6 +361,11 @@ def handle_get_recommendations(query_params: dict, dynamodb_resource=None, ssm_c
         "period": period,
         "inactiveSubscribers": inactive_subscribers_payload,
         "inactiveSummary": inactive_summary,
+        # Pooled users are excluded from both lists above.
+        "pooling": {
+            "pooledUsersExcluded": pooled_users,
+            "ambiguousUsersExcluded": ambiguous_users,
+        },
     }
 
 

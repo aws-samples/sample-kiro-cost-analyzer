@@ -14,12 +14,21 @@ export interface UserUsage {
    *  Surfaced only by the historical Users tab; actionable views
    *  (Recommendations, Inactive subscribers) filter these out. */
   tombstoned?: boolean;
+  /** Observed consumption split by the plan model active on each day. */
+  pooledCredits?: number;
+  individualCredits?: number;
+  subscriptionModel?: 'pooling' | 'individual' | 'mixed' | 'unknown';
+  /** Usage_Limit as reported; 999999 = no individual limit, null = unknown. */
+  usageLimit?: number | null;
+  hasIndividualLimit?: boolean | null;
 }
 
 export interface UsageSummary {
   totalUsers: number;
   totalCredits: number;
   totalOverageCredits: number;
+  totalPooledCredits?: number;
+  totalIndividualCredits?: number;
   averageCreditsPerUser: number;
 }
 
@@ -141,6 +150,17 @@ export interface CategoryDistribution {
   percentage: number;
 }
 
+export interface GuardrailBlockedRule {
+  rule: string;
+  count: number;
+}
+
+/** Prompts blocked by the guardrail: counted apart from work categories. */
+export interface GuardrailBlocked {
+  count: number;
+  rules: GuardrailBlockedRule[];
+}
+
 export interface TriggerDistribution {
   triggerType: string;
   count: number;
@@ -165,6 +185,7 @@ export interface UserDetailResponse {
   modelDistribution: ModelDistribution[];
   triggerDistribution: TriggerDistribution[];
   categoryDistribution: CategoryDistribution[];
+  guardrailBlocked?: GuardrailBlocked;
   period: { startDate?: string; endDate?: string };
 }
 
@@ -214,6 +235,7 @@ export interface PromptMetadata {
   requestId: string;
   timestamp: string;
   category: string;
+  guardrailRules?: string[];
   promptPreview: string;
   modelId: string;
   triggerType: string;
@@ -230,6 +252,7 @@ export interface PromptDetail {
   requestId: string;
   timestamp: string;
   category: string;
+  guardrailRules?: string[];
   modelId: string;
   prompt: string;
   response: string;
@@ -505,6 +528,7 @@ export interface TierRecommendationsResponse {
   period?: RecommendationPeriod;
   inactiveSubscribers?: InactiveSubscriber[];
   inactiveSummary?: InactiveSummary;
+  pooling?: { pooledUsersExcluded: number; ambiguousUsersExcluded?: number };
 }
 
 export interface TierPricingEntry {

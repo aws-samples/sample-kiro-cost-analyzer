@@ -243,6 +243,19 @@ export default function UsageTable({ users, loading }: UsageTableProps) {
           width: 120,
         },
         {
+          id: 'usageLimit',
+          header: t('usageTable.header.usageLimit'),
+          // Usage_Limit: number, 999999 = no individual limit (pool), absent/ambiguous = unknown.
+          cell: (item) =>
+            item.usageLimit == null || item.hasIndividualLimit == null
+              ? t('usageTable.limit.unknown')
+              : item.hasIndividualLimit
+                ? formatNumber(item.usageLimit)
+                : t('usageTable.limit.noIndividual'),
+          sortingField: 'usageLimit',
+          width: 150,
+        },
+        {
           id: 'totalCredits',
           header: t('usageTable.header.totalCredits'),
           cell: (item) => fmt(item.totalCredits),

@@ -6,9 +6,19 @@ from datetime import date
 import boto3
 
 try:
-    from repository.analytics_repository import AnalyticsRepository
+    from repository.analytics_repository import (
+        AnalyticsRepository,
+        finalize_user_entry,
+        fold_daily_item,
+        new_user_entry,
+    )
 except ImportError:
-    from backend.repository.analytics_repository import AnalyticsRepository
+    from backend.repository.analytics_repository import (
+        AnalyticsRepository,
+        finalize_user_entry,
+        fold_daily_item,
+        new_user_entry,
+    )
 
 
 def _lookup_user_names(user_ids: list[str], dynamodb_client=None) -> dict[str, tuple[str, str]]:
@@ -74,11 +84,14 @@ def _compute_summary(users: list[dict]) -> dict:
     total_credits = sum(u.get("totalCredits", 0) for u in users)
     total_overage = sum(u.get("overageCredits", 0) for u in users)
     avg_credits = round(total_credits / total_users, 2) if total_users > 0 else 0
+    pooled = round(sum(u.get("pooledCredits", 0) for u in users), 2)
 
     return {
         "totalUsers": total_users,
         "totalCredits": total_credits,
         "totalOverageCredits": total_overage,
+        "totalPooledCredits": pooled,
+        "totalIndividualCredits": round(total_credits - pooled, 2),
         "averageCreditsPerUser": avg_credits,
     }
 
@@ -99,6 +112,13 @@ def _format_user(user: dict) -> dict:
         "totalMessages": user.get("totalMessages", 0),
         "totalConversations": user.get("totalConversations", 0),
         "averageDailyCredits": avg_daily,
+        # Observed consumption by model; no balance, seat or forecast data.
+        "pooledCredits": user.get("pooledCredits", 0),
+        "individualCredits": user.get("individualCredits", total_credits),
+        "subscriptionModel": user.get("subscriptionModel", "unknown"),
+        # Usage_Limit as reported (999999 = no individual limit); null = unknown.
+        "usageLimit": user.get("usageLimit"),
+        "hasIndividualLimit": user.get("hasIndividualLimit"),
         "lastActiveDate": None,
         "daysSinceLastActive": None,
         "tombstoned": False,
@@ -121,39 +141,23 @@ def _handle_single_user_usage(repo, user_id: str, query_params: dict) -> dict:
                 "totalUsers": 0,
                 "totalCredits": 0,
                 "totalOverageCredits": 0,
+                "totalPooledCredits": 0,
+                "totalIndividualCredits": 0,
                 "averageCreditsPerUser": 0,
             },
             "users": [],
             "period": {},
         }
 
-    # Aggregate from daily stats
-    total_credits = 0.0
-    total_overage = 0.0
-    total_messages = 0
-    total_conversations = 0
-    subscription_tier = ""
-
+    # Aggregate from daily stats with the same fold as the full scan.
+    user_data = new_user_entry(user_id)
     for stat in daily_stats:
-        total_credits += float(stat.get("totalCredits", 0))
-        total_overage += float(stat.get("overageCredits", 0))
-        total_messages += int(stat.get("totalMessages", 0))
-        total_conversations += int(stat.get("totalConversations", 0))
-        tier = stat.get("subscriptionTier", "")
-        if tier:
-            subscription_tier = tier
-
-    user_data = {
-        "userId": user_id,
-        "totalCredits": round(total_credits, 2),
-        "overageCredits": round(total_overage, 2),
-        "totalMessages": total_messages,
-        "totalConversations": total_conversations,
-        "daysActive": len(daily_stats),
-        "subscriptionTier": subscription_tier,
-        "displayName": "",
-        "userName": "",
-    }
+        fold_daily_item(user_data, stat)
+    finalize_user_entry(user_data)
+    user_data["totalCredits"] = round(user_data["totalCredits"], 2)
+    user_data["overageCredits"] = round(user_data["overageCredits"], 2)
+    user_data["pooledCredits"] = round(user_data["pooledCredits"], 2)
+    user_data["individualCredits"] = round(user_data["individualCredits"], 2)
 
     users = [_format_user(user_data)]
 

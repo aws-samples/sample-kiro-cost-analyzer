@@ -9,6 +9,7 @@ import ColumnLayout from '@cloudscape-design/components/column-layout';
 import { useI18n } from '../i18n/useI18n';
 import { get, ApiError } from '../api/client';
 import type { PromptDetail } from '../types';
+import { blockedRules, isBlocked, ruleLabel } from '../utils/guardrail';
 
 interface PromptDetailPanelProps {
   requestId: string;
@@ -98,14 +99,26 @@ export default function PromptDetailPanel({ requestId, userId, onClose }: Prompt
         {t('promptDetail.header', { category: detail.category })}
       </Header>
 
-      <ColumnLayout columns={3} variant="text-grid">
+      <ColumnLayout columns={4} variant="text-grid">
         <div>
           <Box variant="awsui-key-label">{t('promptDetail.metadata.timestamp')}</Box>
           <div>{formatDateTime(new Date(detail.timestamp))}</div>
         </div>
         <div>
           <Box variant="awsui-key-label">{t('promptDetail.metadata.category')}</Box>
-          <div>{detail.category}</div>
+          <div>{isBlocked(detail.category) ? t('guardrail.blocked.label') : detail.category}</div>
+        </div>
+        <div>
+          {isBlocked(detail.category) && (
+            <>
+              <Box variant="awsui-key-label">{t('guardrail.column.rule')}</Box>
+              <div>
+                {blockedRules(detail.category, detail.guardrailRules)
+                  .map((r) => ruleLabel(r, t('guardrail.rule.unknown')))
+                  .join(', ')}
+              </div>
+            </>
+          )}
         </div>
         <div>
           <Box variant="awsui-key-label">{t('promptDetail.metadata.model')}</Box>

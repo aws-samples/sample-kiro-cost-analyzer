@@ -12,15 +12,23 @@ from __future__ import annotations
 
 import json
 import logging
+import random
+import time
 from collections import defaultdict
 
 import boto3
+from botocore.config import Config
 
 try:
-    from shared.categories import CATEGORY_CLASSIFICATION_ERROR, CATEGORY_EMPTY
+    from shared.categories import (
+        CATEGORY_BLOCKED,
+        CATEGORY_CLASSIFICATION_ERROR,
+        CATEGORY_EMPTY,
+    )
 except ImportError:
     # Fallback for local execution outside the Lambda layer
     from layers.shared.shared.categories import (
+        CATEGORY_BLOCKED,
         CATEGORY_CLASSIFICATION_ERROR,
         CATEGORY_EMPTY,
     )
@@ -47,6 +55,81 @@ VALID_CATEGORIES = [
 _CATEGORIES_SET = set(VALID_CATEGORIES)
 
 MAX_PROMPT_LENGTH = 5000
+
+_MAX_RULES = 20
+
+# Bedrock errors worth retrying: capacity, not a bad request.
+_RETRYABLE_CODES = frozenset({
+    "ThrottlingException",
+    "TooManyRequestsException",
+    "ServiceUnavailableException",
+    "ModelNotReadyException",
+})
+_BACKOFF_BASE_SECONDS = 1.0
+_BACKOFF_CAP_SECONDS = 20.0
+_MAX_ATTEMPTS = 8
+
+
+class BedrockThrottledError(Exception):
+    """Bedrock kept throttling until the retry budget ran out.
+
+    The prompt must stay NOT_CATEGORIZED. Step Functions retries it on this
+    error name; if it still fails, the next run picks the prompt up again.
+    """
+
+
+def _error_code(exc: Exception) -> str:
+    return getattr(exc, "response", {}).get("Error", {}).get("Code", "")
+
+
+def extract_guardrail_rules(response: dict) -> list[str]:
+    """Return the names of the guardrail rules that blocked a request.
+
+    Reads ``response["trace"]["guardrail"]["inputAssessment"]`` and builds
+    labels such as ``CONTENT:PROMPT_ATTACK:HIGH`` or ``TOPIC:InstructionOverride``.
+    Only an allow-list of metadata fields is read (policy, filter/topic/entity
+    type, confidence). The ``match`` fields (matched text) of the word, PII and
+    regex policies are NEVER read, so no prompt text can end up in a label.
+    Returns ``[]`` when the trace is absent or has no blocking entry.
+    """
+    rules: list[str] = []
+    try:
+        assessments = response["trace"]["guardrail"]["inputAssessment"]
+    except (KeyError, TypeError):
+        return rules
+    if not isinstance(assessments, dict):
+        return rules
+
+    def add(label: str) -> None:
+        if label not in rules and len(rules) < _MAX_RULES:
+            rules.append(label)
+
+    for assessment in assessments.values():
+        if not isinstance(assessment, dict):
+            continue
+        for f in (assessment.get("contentPolicy") or {}).get("filters") or []:
+            if f.get("action") == "BLOCKED":
+                add(f"CONTENT:{f.get('type', '?')}:{f.get('confidence', '?')}")
+        for t in (assessment.get("topicPolicy") or {}).get("topics") or []:
+            if t.get("action") == "BLOCKED":
+                add(f"TOPIC:{t.get('name', '?')}")
+        sens = assessment.get("sensitiveInformationPolicy") or {}
+        for e in sens.get("piiEntities") or []:
+            if e.get("action") == "BLOCKED":
+                add(f"PII:{e.get('type', '?')}")
+        for r in sens.get("regexes") or []:
+            if r.get("action") == "BLOCKED":
+                add(f"REGEX:{r.get('name', '?')}")
+        words = assessment.get("wordPolicy") or {}
+        if any(w.get("action") == "BLOCKED" for w in words.get("customWords") or []):
+            add("WORD:custom")
+        for w in words.get("managedWordLists") or []:
+            if w.get("action") == "BLOCKED":
+                add(f"WORD:{w.get('type', '?')}")
+        for g in (assessment.get("contextualGroundingPolicy") or {}).get("filters") or []:
+            if g.get("action") == "BLOCKED":
+                add(f"GROUNDING:{g.get('type', '?')}")
+    return [r[:100] for r in rules]
 
 _FEW_SHOT_S3_KEY = "config/few-shot-examples.json"
 
@@ -122,8 +205,12 @@ class PromptCategorizer:
         """
         self.model_id = model_id
         self.region = region
+        # max_attempts=1: retries are done in ``categorize_detailed`` (full
+        # jitter, bounded by the Lambda deadline), not stacked under botocore's.
         self._client = bedrock_client or boto3.client(
-            "bedrock-runtime", region_name=region
+            "bedrock-runtime",
+            region_name=region,
+            config=Config(retries={"max_attempts": 1, "mode": "standard"}),
         )
         self._s3 = s3_client
         self._data_bucket = data_bucket
@@ -247,8 +334,47 @@ class PromptCategorizer:
     # Classification
     # ------------------------------------------------------------------
 
-    def categorize(self, prompt_text: str) -> str:
-        """Classify a prompt into one of the predefined categories.
+    def categorize(self, prompt_text: str, deadline: float | None = None) -> str:
+        """Classify a prompt; see :meth:`categorize_detailed`. Returns the category only."""
+        return self.categorize_detailed(prompt_text, deadline)[0]
+
+    def _converse_with_backoff(self, kwargs: dict, deadline: float | None):
+        """Call converse; retry throttling with exponential backoff and full jitter.
+
+        Stops when attempts run out or the next sleep would pass ``deadline``
+        (``time.monotonic()`` value), then raises BedrockThrottledError.
+        Other errors propagate unchanged.
+        """
+        for attempt in range(_MAX_ATTEMPTS):
+            try:
+                return self._client.converse(**kwargs)
+            except Exception as exc:
+                if _error_code(exc) not in _RETRYABLE_CODES:
+                    raise
+                delay = random.uniform(
+                    0, min(_BACKOFF_CAP_SECONDS, _BACKOFF_BASE_SECONDS * 2**attempt)
+                )
+                out_of_time = (
+                    deadline is not None and time.monotonic() + delay >= deadline
+                )
+                if attempt == _MAX_ATTEMPTS - 1 or out_of_time:
+                    logger.warning(
+                        "Bedrock still throttling after %d attempt(s)", attempt + 1
+                    )
+                    raise BedrockThrottledError(_error_code(exc)) from exc
+                logger.warning(
+                    "Bedrock %s, retry %d in %.1fs", _error_code(exc), attempt + 1, delay
+                )
+                time.sleep(delay)
+
+    def categorize_detailed(
+        self, prompt_text: str, deadline: float | None = None
+    ) -> tuple[str, list[str]]:
+        """Classify a prompt and report which guardrail rules blocked it.
+
+        Returns ``(category, guardrail_rules)``. ``guardrail_rules`` is empty
+        unless the category is "Blocked by Guardrail" and the trace named
+        the rule(s). Rules are metadata names only (never prompt text).
 
         Args:
             prompt_text: The prompt content to classify.
@@ -257,9 +383,12 @@ class PromptCategorizer:
             One of the 14 valid categories, "Other" on error/invalid response,
             "Empty" if the prompt is empty/whitespace-only, or
             "Blocked by Guardrail" if the guardrail intervenes.
+
+        Raises:
+            BedrockThrottledError: throttling outlasted the retry budget.
         """
         if not prompt_text or not prompt_text.strip():
-            return CATEGORY_EMPTY
+            return CATEGORY_EMPTY, []
 
         truncated = prompt_text[:MAX_PROMPT_LENGTH]
 
@@ -286,31 +415,35 @@ class PromptCategorizer:
                 kwargs["guardrailConfig"] = {
                     "guardrailIdentifier": self._guardrail_id,
                     "guardrailVersion": self._guardrail_version,
-                    "trace": "disabled",
+                    "trace": "enabled",
                 }
 
-            response = self._client.converse(**kwargs)
+            response = self._converse_with_backoff(kwargs, deadline)
 
             # Check if guardrail intervened
             stop_reason = response.get("stopReason", "")
             if stop_reason == "guardrail_intervened":
+                rules = extract_guardrail_rules(response)
                 logger.warning(
-                    "Guardrail intervened for prompt categorization"
+                    "Guardrail intervened for prompt categorization: rules=%s",
+                    rules,
                 )
-                return "Blocked by Guardrail"
+                return CATEGORY_BLOCKED, rules
 
             output = (
                 response["output"]["message"]["content"][0]["text"].strip()
             )
 
             if output in _CATEGORIES_SET:
-                return output
+                return output, []
 
             logger.warning(
                 "Amazon Bedrock returned invalid category: %s", output
             )
-            return "Other"
+            return "Other", []
 
+        except BedrockThrottledError:
+            raise
         except Exception:
             logger.exception("Error calling Amazon Bedrock for prompt categorization")
-            return CATEGORY_CLASSIFICATION_ERROR
+            return CATEGORY_CLASSIFICATION_ERROR, []

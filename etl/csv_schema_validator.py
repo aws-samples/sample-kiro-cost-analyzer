@@ -28,7 +28,7 @@ USER_REPORT_REQUIRED_COLUMNS = frozenset({
 USER_REPORT_CRITICAL_COLUMNS = frozenset({"UserId", "Date", "Credits_Used"})
 
 # Known optional columns that are valid but not required
-USER_REPORT_OPTIONAL_COLUMNS = frozenset({"New_User"})
+USER_REPORT_OPTIONAL_COLUMNS = frozenset({"New_User", "Usage_Limit"})
 
 # Legacy format minimal required columns
 LEGACY_REQUIRED_COLUMNS = frozenset({"Date", "UserId"})

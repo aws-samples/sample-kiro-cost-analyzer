@@ -4,6 +4,24 @@
 
 ## Unreleased
 
+### Fix — Bedrock throttling in the prompt categorizer
+
+- **Backoff** — `PromptCategorizer` retries `ThrottlingException`, `ServiceUnavailableException`, `ModelNotReadyException` and `TooManyRequestsException` with exponential backoff and full jitter (up to 8 attempts, cap 20s), bounded by the Lambda's remaining time.
+- **No false errors** — if throttling outlasts the budget, the Lambda raises `BedrockThrottledError`; the prompt stays `NOT_CATEGORIZED` (no "Classification Error", no counters). Other errors behave as before.
+- **State machine** — `CategorizeOnePrompt` retries `BedrockThrottledError`, `Sandbox.Timedout` and `States.Timeout` (backoff 2.0, `JitterStrategy: FULL`); `CategorizePrompts` tolerates 2% failed items and runs 25 in parallel (was 50). Lambda timeout 60s to 120s.
+
+### Feature — credit pooling compatibility
+
+- **Ingestion** — `Usage_Limit` is parsed (999999 = no individual limit, absent = unknown) and stored with the reported `Overage_Enabled` on each daily row. No schema change; existing rows are not reprocessed.
+- **Aggregation** — per-user and summary pooled vs individual observed credits. Ingestion adds each row's credits and its tier/limit/overage to the per-model attributes of the user/day (`pooledCredits`, `individualCredits`, `*Tiers`, `*UsageLimits`, `*OverageFlags`), so same-day migrations and rows from several clients/profiles are order independent. Ambiguous plan facts are unknown, not guessed.
+- **Recommendations** — `POOLING` users are excluded from tier recommendations and inactive-subscriber savings; individual projections use individual-plan days and the real `Overage_Enabled` (legacy rows keep the old assumption).
+- **Legacy day + same-day row** — the first update of a pre-segment day snapshots its tier and total atomically (`legacyTier`/`legacyCredits`); no backfill or reprocessing.
+- **UI/API** — EN/PT-BR cards, note and a per-user *Usage Limit* column (number, no individual limit, unknown); no pool balance, seats or forecasts. See [Credit pooling](features.md#credit-pooling) for historical limits.
+
+### Config — guardrail PROMPT_ATTACK filter and InstructionOverride topic off
+
+- **Guardrail** — `PromptCategorizerGuardrail` PROMPT_ATTACK `InputStrength` is now `NONE` (it blocked about 96% of blocked prompts). The `InstructionOverride` denied topic (`TopicPolicyConfig`) is removed. Other filters and PII are unchanged. `PromptCategorizerGuardrailVersion` Description changed so CloudFormation publishes a new version used by `GUARDRAIL_VERSION`.
+
 ## v3.9.1 — ETL source adapters and complete RecordStatus aggregation (2026-09-14)
 
 ### Refactor — extensible ETL source adapters (#55)

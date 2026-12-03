@@ -12,6 +12,16 @@ try:
 except ImportError:
     from utils.sk_normalizer import normalize_sk_value
 
+try:
+    from shared.categories import GUARDRAIL_STATS_SK_PREFIX
+except ImportError:
+    from layers.shared.shared.categories import GUARDRAIL_STATS_SK_PREFIX
+
+
+def _is_pooling(tier: str | None) -> bool:
+    """True for the shared-pool Subscription_Tier (mirrors the backend helper)."""
+    return (tier or "").strip().upper() == "POOLING"
+
 
 _DECIMAL_METRICS = {"totalCredits", "overageCredits", "estimatedCostUsd"}
 
@@ -123,8 +133,15 @@ class AnalyticsWriter:
         cache_read_tokens: int | None = None,
         cache_write_tokens: int | None = None,
         estimated_cost_usd: float | None = None,
+        overage_enabled: bool | None = None,
+        usage_limit: float | None = None,
     ) -> None:
         """Accumulate source-present metrics for ``STATS#DAILY#{date}``.
+
+        ``overage_enabled`` and ``usage_limit`` are also SET on the day for
+        compatibility (last write wins; readers must not rely on them when
+        segment sets exist). ``None`` means not reported. ``usage_limit``
+        999999 means a shared-pool user with no individual limit.
 
         ``None`` denotes a metric this source does not define; zero remains a
         real value. Tier and client type are unconditionally refreshed when
@@ -143,6 +160,25 @@ class AnalyticsWriter:
             "estimatedCostUsd": estimated_cost_usd,
         })
 
+        # Per-row segment, order independent: credits and the facts reported
+        # with them (tier, limit, overage) are added to the segment of this
+        # row's own subscription model, so rows for one user/day from other
+        # clients or profiles never overwrite each other. Sets are unions.
+        # Rows ingested before this change have none of these attributes.
+        # Prompt-only rows carry no tier and add no segment.
+        if credits is not None and subscription_tier:
+            seg = "pooled" if _is_pooling(subscription_tier) else "individual"
+            expr_values[":seg_credits"] = Decimal(str(credits))
+            add_clauses.append(f"{seg}Credits :seg_credits")
+            for name, value in (
+                ("Tiers", {subscription_tier}),
+                ("UsageLimits", {Decimal(str(usage_limit))} if usage_limit is not None else None),
+                ("OverageFlags", {str(overage_enabled).lower()} if overage_enabled is not None else None),
+            ):
+                if value:
+                    add_clauses.append(f"{seg}{name} :seg_{name}")
+                    expr_values[f":seg_{name}"] = value
+
         update_parts: list[str] = []
         set_clauses: list[str] = []
         if subscription_tier:
@@ -151,6 +187,12 @@ class AnalyticsWriter:
         if client_type:
             set_clauses.append("clientType = :ctype")
             expr_values[":ctype"] = client_type
+        if overage_enabled is not None:
+            set_clauses.append("overageEnabled = :ovr_on")
+            expr_values[":ovr_on"] = overage_enabled
+        if usage_limit is not None:
+            set_clauses.append("usageLimit = :ulimit")
+            expr_values[":ulimit"] = Decimal(str(usage_limit))
 
         if set_clauses:
             update_parts.append("SET " + ", ".join(set_clauses))
@@ -159,14 +201,48 @@ class AnalyticsWriter:
         if not update_parts:
             return
 
-        self._table.update_item(
-            Key={
-                "PK": f"USER#{user_id}",
-                "SK": f"STATS#DAILY#{date}",
-            },
-            UpdateExpression=" ".join(update_parts),
-            ExpressionAttributeValues=expr_values,
+        key = {"PK": f"USER#{user_id}", "SK": f"STATS#DAILY#{date}"}
+        if not subscription_tier:
+            self._table.update_item(
+                Key=key,
+                UpdateExpression=" ".join(update_parts),
+                ExpressionAttributeValues=expr_values,
+            )
+            return
+
+        # A day stored before segments has only a scalar tier and a total. The
+        # first write that changes its tier copies both (their pre-update
+        # values) in the same UpdateItem, so concurrent writers cannot lose
+        # them. Conditions pick the one writer that sees that state; others
+        # (new item, already snapshotted/segmented, no stored tier) write plain.
+        legacy = (
+            "attribute_exists(totalCredits) AND attribute_exists(subscriptionTier) "
+            "AND attribute_not_exists(legacyCredits) "
+            "AND attribute_not_exists(pooledCredits) AND attribute_not_exists(individualCredits)"
         )
+        snap_set = "legacyTier = subscriptionTier, legacyCredits = totalCredits"
+        snap_parts = [
+            p.replace("SET ", f"SET {snap_set}, ", 1) if p.startswith("SET ") else p
+            for p in update_parts
+        ]
+        plain = " ".join(update_parts)
+        attempts = (
+            (" ".join(snap_parts), legacy),
+            (plain, f"NOT ({legacy})"),
+        )
+        for _ in range(3):  # state can change between the two attempts
+            for expression, condition in attempts:
+                try:
+                    self._table.update_item(
+                        Key=key,
+                        UpdateExpression=expression,
+                        ConditionExpression=condition,
+                        ExpressionAttributeValues=expr_values,
+                    )
+                    return
+                except self._table.meta.client.exceptions.ConditionalCheckFailedException:
+                    continue
+        raise RuntimeError(f"daily stats update kept racing for {key['PK']} {key['SK']}")
 
     # ------------------------------------------------------------------
     # Model distribution (UpdateItem ADD + SET if_not_exists)
@@ -264,6 +340,23 @@ class AnalyticsWriter:
                 ":one": 1,
                 ":raw": raw_category,
             },
+        )
+
+    def increment_guardrail_rule_count(self, user_id: str, rule: str) -> None:
+        """UpdateItem ADD for STATS#GUARDRAIL#{normalizedRule}.
+
+        One call per blocked prompt, keyed by its primary (first) rule, so the
+        counters sum to the number of blocked prompts that carry a rule.
+        Only the rule name is stored, never prompt text.
+        """
+        self._table.update_item(
+            Key={
+                "PK": f"USER#{user_id}",
+                "SK": f"{GUARDRAIL_STATS_SK_PREFIX}{normalize_sk_value(rule)}",
+            },
+            UpdateExpression="ADD #count :one SET ruleName = if_not_exists(ruleName, :rule)",
+            ExpressionAttributeNames={"#count": "count"},
+            ExpressionAttributeValues={":one": 1, ":rule": rule},
         )
 
     # ------------------------------------------------------------------

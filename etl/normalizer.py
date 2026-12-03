@@ -12,7 +12,7 @@ class UserActivityRecord:
     userId: str
     date: str  # YYYY-MM-DD
     clientType: str  # KIRO_IDE, KIRO_CLI, PLUGIN
-    subscriptionTier: str  # PRO, PRO_PLUS, POWER
+    subscriptionTier: str  # PRO, PRO_PLUS, PRO_MAX, POWER, POOLING
     profileId: str
     totalMessages: int
     chatConversations: int
@@ -24,6 +24,12 @@ class UserActivityRecord:
     userName: str = ""
     modelMessages: dict[str, int] = field(default_factory=dict)
     newUser: bool = False
+    # Raw Usage_Limit. None = column absent/blank (unknown). 999999 is
+    # preserved as-is and means "shared-pool user with no individual limit".
+    usageLimit: float | None = None
+    # False when Overage_Enabled was absent/blank, so overageEnabled=False is
+    # a default, not a reported value.
+    overageReported: bool = False
 
 
 def _safe_int(value: str, default: int = 0) -> int:
@@ -38,6 +44,17 @@ def _safe_float(value: str, default: float = 0.0) -> float:
         return float(value)
     except (ValueError, TypeError):
         return default
+
+
+def _optional_float(value) -> float | None:
+    """Parse a number, returning None when absent, blank or invalid."""
+    if value is None or str(value).strip() == "":
+        return None
+    try:
+        parsed = float(value)
+    except (ValueError, TypeError):
+        return None
+    return parsed if parsed == parsed and abs(parsed) != float("inf") else None
 
 
 def _safe_bool(value: str, default: bool = False) -> bool:
@@ -86,5 +103,7 @@ def normalize_records(
             overageCreditsUsed=_safe_float(raw.get("Overage_Credits_Used")),
             modelMessages=model_messages,
             newUser=new_user,
+            usageLimit=_optional_float(raw.get("Usage_Limit")),
+            overageReported=str(raw.get("Overage_Enabled") or "").strip() != "",
         ))
     return results

@@ -3,12 +3,14 @@ import PieChart from '@cloudscape-design/components/pie-chart';
 import Box from '@cloudscape-design/components/box';
 import Header from '@cloudscape-design/components/header';
 import Grid from '@cloudscape-design/components/grid';
+import Table from '@cloudscape-design/components/table';
 import Toggle from '@cloudscape-design/components/toggle';
 import SpaceBetween from '@cloudscape-design/components/space-between';
 import Multiselect from '@cloudscape-design/components/multiselect';
 import type { MultiselectProps } from '@cloudscape-design/components/multiselect';
 import { useI18n } from '../i18n/useI18n';
-import type { ModelDistribution, TriggerDistribution, CategoryDistribution } from '../types';
+import type { ModelDistribution, TriggerDistribution, CategoryDistribution, GuardrailBlocked } from '../types';
+import { BLOCKED_CATEGORY, ruleLabel } from '../utils/guardrail';
 
 const SYSTEM_CATEGORIES = new Set(['Empty', 'NOT_CATEGORIZED', 'Classification Error']);
 
@@ -16,6 +18,7 @@ interface DistributionChartsProps {
   modelDistribution: ModelDistribution[];
   triggerDistribution: TriggerDistribution[];
   categoryDistribution: CategoryDistribution[];
+  guardrailBlocked?: GuardrailBlocked;
   loading: boolean;
 }
 
@@ -68,6 +71,7 @@ export default function DistributionCharts({
   modelDistribution,
   triggerDistribution,
   categoryDistribution,
+  guardrailBlocked,
   loading,
 }: DistributionChartsProps) {
   const { t, formatNumber } = useI18n();
@@ -91,9 +95,11 @@ export default function DistributionCharts({
     [triggerDistribution],
   );
 
+  // Blocked prompts are a state, not a work category: never part of the pie or its totals.
   const filteredCategoryDistribution = useMemo(() => {
-    if (showSystemPrompts) return categoryDistribution;
-    return categoryDistribution.filter((c) => !SYSTEM_CATEGORIES.has(c.category));
+    const work = categoryDistribution.filter((c) => c.category !== BLOCKED_CATEGORY);
+    if (showSystemPrompts) return work;
+    return work.filter((c) => !SYSTEM_CATEGORIES.has(c.category));
   }, [categoryDistribution, showSystemPrompts]);
 
   // Recalculate percentages after filtering
@@ -232,6 +238,29 @@ export default function DistributionCharts({
           )}
         </SpaceBetween>
       </div>
+      {!loading && guardrailBlocked && guardrailBlocked.count > 0 && (
+        <SpaceBetween size="xs">
+          <Header variant="h2" description={t('guardrail.blocked.description')}>
+            {t('guardrail.blocked.title')}
+          </Header>
+          <Box variant="awsui-value-large" data-testid="guardrail-blocked-count">
+            {formatNumber(guardrailBlocked.count)}
+          </Box>
+          <Table
+            variant="embedded"
+            items={guardrailBlocked.rules}
+            trackBy="rule"
+            columnDefinitions={[
+              {
+                id: 'rule',
+                header: t('guardrail.column.rule'),
+                cell: (r) => ruleLabel(r.rule, t('guardrail.rule.unknown')),
+              },
+              { id: 'count', header: t('guardrail.column.count'), cell: (r) => formatNumber(r.count) },
+            ]}
+          />
+        </SpaceBetween>
+      )}
     </SpaceBetween>
   );
 }

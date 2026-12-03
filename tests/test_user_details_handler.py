@@ -320,7 +320,7 @@ class TestHandleUserDetails:
 
         # RecentPrompt keys
         prompt = result["recentPrompts"][0]
-        expected_prompt_keys = {"timestamp", "modelId", "triggerType", "promptLength", "responseLength", "requestId", "category"}
+        expected_prompt_keys = {"timestamp", "modelId", "triggerType", "promptLength", "responseLength", "requestId", "category", "guardrailRules"}
         assert set(prompt.keys()) == expected_prompt_keys
 
         # Period keys
