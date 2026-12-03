@@ -71,7 +71,7 @@ const sim: PoolSimulationResponse = {
     { month: '2026-10', partial: false, currentCost: 300, pooledCost: 100, delta: -200 },
     { month: '2026-11', partial: false, currentCost: 300, pooledCost: 100, delta: -200 },
   ],
-  average: { monthsAveraged: 3, currentCost: 300, pooledCost: 336, delta: 36, verdict: 'costs', amount: 36 },
+  average: { monthsAveraged: 3, basisMonths: ['2026-09', '2026-10', '2026-11'], currentCost: 300, pooledCost: 336, delta: 36, verdict: 'costs', amount: 36 },
   assumptions: [],
 };
 
@@ -191,7 +191,7 @@ describe('M2 verdict and M3 pending, M1 rule', () => {
   it('shows the verdict sentence and asks for 3 closed months with pending off', async () => {
     renderUi(<PlanGovernanceTab />);
     expect(await screen.findByTestId('verdict')).toHaveTextContent('Pool costs $36.00 more/month');
-    expect(screen.getByText(/Average of the last 3 closed months/)).toBeInTheDocument();
+    expect(screen.getByText(/Average of Sep–Nov 2026 \(3 closed months\)/)).toBeInTheDocument();
     const last = callsTo('pool-simulation').at(-1)![1];
     expect(last).toMatchObject({ month: '2026-11', months: '3', includePending: 'false' });
   });
@@ -243,9 +243,9 @@ describe('S3 month change', () => {
     await userEvent.click(screen.getByRole('button', { name: /Month/ }));
     await userEvent.click(await screen.findByRole('option', { name: 'Oct 2026' }));
     expect(screen.getAllByText('Oct 2026').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Loading chart...').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Loading...').length).toBeGreaterThan(0);
     release({ ...util, month: '2026-10' });
-    await waitFor(() => expect(screen.queryByText('Loading chart...')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('Loading...')).not.toBeInTheDocument());
   });
 });
 

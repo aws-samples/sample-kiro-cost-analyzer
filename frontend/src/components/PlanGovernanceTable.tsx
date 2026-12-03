@@ -22,6 +22,7 @@ export default function PlanGovernanceTable({ tiers }: Props) {
         </Header>
       }
       items={tiers}
+      wrapLines
       trackBy="tier"
       columnDefinitions={[
         { id: 'plan', header: t('planUtilization.governance.plan'), cell: (r) => tierDisplayName(r.tier, t) },

@@ -59,9 +59,9 @@ export default function PoolSimulationPanel({ month, partialMonth }: Props) {
         setForm((f) =>
           f ?? (r.poolConfig
             ? {
-                seatPrice: String(r.poolConfig.seatPrice),
-                creditsPerSeat: String(r.poolConfig.creditsPerSeat),
-                poolAddOnPrice: String(r.poolConfig.poolAddOnPricePerCredit),
+                seatPrice: numText(r.poolConfig.seatPrice),
+                creditsPerSeat: numText(r.poolConfig.creditsPerSeat),
+                poolAddOnPrice: numText(r.poolConfig.poolAddOnPricePerCredit),
               }
             : f),
         );
@@ -83,6 +83,20 @@ export default function PoolSimulationPanel({ month, partialMonth }: Props) {
         ? t('planUtilization.verdict.costs', { amount: money(avg.amount ?? 0) })
         : t('planUtilization.verdict.even');
   const perSeat = sel?.pooled.avgCreditsPerSeat;
+  const hasSeats = (sel?.seats ?? 0) > 0;
+  // "set–nov/2026" when the months share a year, else both with year.
+  const basis = [...(avg?.basisMonths ?? [])];
+  const range = (() => {
+    if (basis.length === 0) return '';
+    const first = monthLabel(basis[0], false);
+    const last = monthLabel(basis[basis.length - 1], false);
+    if (basis.length === 1) return last;
+    return basis[0].slice(0, 4) === basis[basis.length - 1].slice(0, 4)
+      ? `${first.replace(/[/\s]\d{4}$/, '')}–${last}`
+      : `${first}–${last}`;
+  })();
+  const numText = (v: number) => formatNumber(v, { useGrouping: false, maximumFractionDigits: 6 });
+  const parseNum = (s: string) => s.trim().replace(',', '.');
 
   return (
     <Container
@@ -109,6 +123,7 @@ export default function PoolSimulationPanel({ month, partialMonth }: Props) {
                     <Box color="text-body-secondary">
                       {t('planUtilization.verdict.basis', {
                         count: avg.monthsAveraged,
+                        range,
                         current: money(avg.currentCost ?? 0),
                         pooled: money(avg.pooledCost ?? 0),
                       })}
@@ -152,7 +167,7 @@ export default function PoolSimulationPanel({ month, partialMonth }: Props) {
               )}
 
               <Box variant="h3">{t('planUtilization.sim.detailTitle', { month: monthLabel(data.month, data.partialMonth) })}</Box>
-              <ColumnLayout columns={4} variant="text-grid">
+              <ColumnLayout columns={hasSeats ? 4 : 2} variant="text-grid">
                 <div>
                   <Box variant="awsui-key-label">{t('planUtilization.sim.currentCost')}</Box>
                   <Box variant="h2">{money(sel.current.cost)}</Box>
@@ -167,7 +182,7 @@ export default function PoolSimulationPanel({ month, partialMonth }: Props) {
                     {t('planUtilization.sim.pooledParts', { seats: money(sel.pooled.seatCost), addOn: money(sel.pooled.addOnCost) })}
                   </Box>
                 </div>
-                <div>
+                {hasSeats && <div>
                   <Box variant="awsui-key-label">{t('planUtilization.sim.capacityVsUse')}</Box>
                   <Box variant="h2">
                     {formatNumber(sel.pooled.consumedCredits)} / {formatNumber(sel.pooled.capacityCredits)}
@@ -177,8 +192,8 @@ export default function PoolSimulationPanel({ month, partialMonth }: Props) {
                       ? t('planUtilization.sim.extraNeeded', { credits: formatNumber(sel.pooled.extraCreditsNeeded) })
                       : t('planUtilization.sim.spare', { credits: formatNumber(sel.pooled.spareCredits) })}
                   </Box>
-                </div>
-                <div>
+                </div>}
+                {hasSeats && <div>
                   <Box variant="awsui-key-label">{t('planUtilization.sim.avgPerSeat')}</Box>
                   <Box variant="h2">
                     {perSeat == null
@@ -190,7 +205,7 @@ export default function PoolSimulationPanel({ month, partialMonth }: Props) {
                         })}
                   </Box>
                   <Box color="text-body-secondary">{t('planUtilization.sim.seatsCount', { count: sel.seats })}</Box>
-                </div>
+                </div>}
               </ColumnLayout>
 
               <Alert type="info" header={t('planUtilization.sim.ruleTitle')}>
@@ -249,16 +264,16 @@ export default function PoolSimulationPanel({ month, partialMonth }: Props) {
         {form && (
           <ColumnLayout columns={4}>
             <FormField label={t('planUtilization.sim.seatPrice')}>
-              <Input type="number" value={form.seatPrice} onChange={({ detail }) => setForm({ ...form, seatPrice: detail.value })} />
+              <Input inputMode="decimal" value={form.seatPrice} onChange={({ detail }) => setForm({ ...form, seatPrice: detail.value })} />
             </FormField>
             <FormField label={t('planUtilization.sim.creditsPerSeat')}>
-              <Input type="number" value={form.creditsPerSeat} onChange={({ detail }) => setForm({ ...form, creditsPerSeat: detail.value })} />
+              <Input inputMode="decimal" value={form.creditsPerSeat} onChange={({ detail }) => setForm({ ...form, creditsPerSeat: detail.value })} />
             </FormField>
             <FormField label={t('planUtilization.sim.poolAddOnPrice')}>
-              <Input type="number" value={form.poolAddOnPrice} onChange={({ detail }) => setForm({ ...form, poolAddOnPrice: detail.value })} />
+              <Input inputMode="decimal" value={form.poolAddOnPrice} onChange={({ detail }) => setForm({ ...form, poolAddOnPrice: detail.value })} />
             </FormField>
             <Box padding={{ top: 'l' }}>
-              <Button onClick={() => setOverrides({ ...form })}>{t('planUtilization.sim.apply')}</Button>
+              <Button onClick={() => setOverrides({ seatPrice: parseNum(form.seatPrice), creditsPerSeat: parseNum(form.creditsPerSeat), poolAddOnPrice: parseNum(form.poolAddOnPrice) })}>{t('planUtilization.sim.apply')}</Button>
             </Box>
           </ColumnLayout>
         )}

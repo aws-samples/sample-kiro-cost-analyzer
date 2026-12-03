@@ -291,6 +291,7 @@ def handle_get_plan_utilization(
         "ambiguousUsers": cls["ambiguousUsers"],
         "unknownTier": {"users": cls["unknownTier"]["users"], "credits": round(cls["unknownTier"]["credits"], 2)},
         "excludedOutOfScope": cls["excludedOutOfScope"],
+        "excludedCredits": round(cls["excludedCredits"], 2),
     }
 
 

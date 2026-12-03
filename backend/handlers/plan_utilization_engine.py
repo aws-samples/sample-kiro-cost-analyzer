@@ -130,11 +130,13 @@ def classify_users(
         "ambiguousUsers": 0,
         "unknownTier": {"users": 0, "credits": 0.0},
         "excludedOutOfScope": 0,
+        "excludedCredits": 0.0,
     }
     for u in users:
         code = normalize_tier_code(u.get("subscriptionTier"))
         if code == FREE_TIER or _is_probable_free(u, code):
             out["excludedOutOfScope"] += 1
+            out["excludedCredits"] += _credits(u)
             groups["excluded"].append(_brief(u))
         elif is_pooling_tier(code):
             pooled = float(u.get("pooledCredits", 0) or 0)
@@ -356,6 +358,7 @@ def summarize_months(months: list[dict]) -> dict:
     delta = round(pooled - cur, 2)
     return {
         "monthsAveraged": n,
+        "basisMonths": sorted(m["month"] for m in basis),
         "basisPartial": not closed,
         "currentCost": round(cur, 2),
         "pooledCost": round(pooled, 2),

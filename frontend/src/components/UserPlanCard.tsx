@@ -39,6 +39,8 @@ export default function UserPlanCard({ userId }: { userId: string }) {
   if (!data || data.history.length === 0) return null;
   const latest = data.history[0];
   const label = (m: string, partial: boolean) => formatMonth(m, locale, partial ? t('planUtilization.partialShort') : undefined);
+  // A pooled user's credits are in pooledCredits; the individual share of a migrating user stays in credits.
+  const total = (r: { credits: number; pooledCredits?: number }) => r.credits + (r.pooledCredits ?? 0);
   const pct = (v: number | null) => (v == null ? '—' : formatNumber(v / 100, { style: 'percent', maximumFractionDigits: 0 }));
 
   return (
@@ -56,7 +58,7 @@ export default function UserPlanCard({ userId }: { userId: string }) {
             </div>
             <div>
               <Box variant="awsui-key-label">{t('userPlan.used', { month: label(latest.month, latest.partial) })}</Box>
-              <Box>{formatNumber(latest.credits)}</Box>
+              <Box>{formatNumber(total(latest))}</Box>
             </div>
             <div>
               <Box variant="awsui-key-label">{t('planUtilization.governance.overage')}</Box>
@@ -80,7 +82,7 @@ export default function UserPlanCard({ userId }: { userId: string }) {
             columnDefinitions={[
               { id: 'month', header: t('planUtilization.month'), cell: (r) => label(r.month, r.partial) },
               { id: 'plan', header: t('userPlan.plan'), cell: (r) => (r.tier ? tierDisplayName(r.tier, t) : '—') },
-              { id: 'credits', header: t('planUtilization.drill.credits'), cell: (r) => formatNumber(r.credits) },
+              { id: 'credits', header: t('planUtilization.drill.credits'), cell: (r) => formatNumber(total(r)) },
               { id: 'pct', header: t('usageTable.header.planUse'), cell: (r) => (r.pooled ? t('userPlan.pooled') : pct(r.utilizationPct)) },
               { id: 'over', header: t('planUtilization.governance.overage'), cell: (r) => (r.overageCredits == null ? '—' : formatNumber(r.overageCredits)) },
             ]}

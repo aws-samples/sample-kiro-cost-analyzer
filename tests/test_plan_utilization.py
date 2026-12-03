@@ -122,6 +122,7 @@ def test_pooled_ambiguous_unknown_free_and_zero_usage():
 def test_probable_free_blank_tier_with_limit_50_is_out_of_scope():
     cls = eng.classify_users([user("f", "", 185, usageLimit=50.0), user("x", "", 10, usageLimit=None)], PRICING)
     assert cls["excludedOutOfScope"] == 1 and cls["unknownTier"]["users"] == 1
+    assert cls["excludedCredits"] == 185.0
     assert [u["userId"] for u in eng.group_users(cls, "excluded")] == ["f"]
     assert [u["userId"] for u in eng.group_users(cls, "unknown")] == ["x"]
     assert eng.group_users(cls, "nope") is None
@@ -206,6 +207,7 @@ def test_m2_average_over_closed_months_and_verdict():
     avg = eng.summarize_months(ms)
     cur = [m["sim"]["current"]["cost"] for m in ms[:3]]
     pool = [m["sim"]["pooled"]["totalCost"] for m in ms[:3]]
+    assert avg["basisMonths"] == ["2026-09", "2026-10", "2026-11"]
     assert avg["monthsAveraged"] == 3  # the partial month is shown but not averaged
     assert avg["currentCost"] == pytest.approx(sum(cur) / 3, abs=0.01)
     assert avg["pooledCost"] == pytest.approx(sum(pool) / 3, abs=0.01)

@@ -62,7 +62,7 @@ export default function BucketDrilldownTable({ month, target, onDismiss }: Props
         <Table
           variant="embedded"
           loading={users === null && !error}
-          loadingText={t('common.loading.chart')}
+          loadingText={t('common.loading')}
           items={users ?? []}
           trackBy="userId"
           columnDefinitions={[

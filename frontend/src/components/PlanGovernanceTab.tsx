@@ -96,7 +96,7 @@ export default function PlanGovernanceTab() {
           onChange={({ detail }) => setMonth(detail.selectedOption.value ?? null)}
           ariaLabel={t('planUtilization.month')}
         />
-        {loading && <StatusIndicator type="loading">{t('common.loading.chart')}</StatusIndicator>}
+        {loading && <StatusIndicator type="loading">{t('common.loading')}</StatusIndicator>}
       </SpaceBetween>
       <div style={{ opacity: loading ? 0.5 : 1 }} aria-busy={loading}>
         <SpaceBetween size="l">
@@ -129,7 +129,12 @@ export default function PlanGovernanceTab() {
                   'unknown',
                   t('planUtilization.others.credits', { credits: formatNumber(data.unknownTier?.credits ?? 0) }),
                 )}
-                {groupCard(t('planUtilization.others.excluded'), data.excludedOutOfScope, 'excluded')}
+                {groupCard(
+                  t('planUtilization.others.excluded'),
+                  data.excludedOutOfScope,
+                  'excluded',
+                  t('planUtilization.others.credits', { credits: formatNumber(data.excludedCredits ?? 0) }),
+                )}
               </ColumnLayout>
               <Box color="text-status-inactive">{t('planUtilization.pendingNote')}</Box>
             </SpaceBetween>

@@ -598,6 +598,7 @@ export interface PlanUtilizationResponse extends PlanUtilizationBase {
   ambiguousUsers: number;
   unknownTier: { users: number; credits: number } | null;
   excludedOutOfScope: number;
+  excludedCredits?: number;
 }
 
 export interface BucketUser {
@@ -671,6 +672,7 @@ export interface PoolSimulationResponse extends PlanUtilizationBase {
   months?: { month: string; partial: boolean; currentCost: number; pooledCost: number; delta: number }[];
   average?: {
     monthsAveraged: number;
+    basisMonths?: string[];
     basisPartial?: boolean;
     currentCost: number | null;
     pooledCost: number | null;
