@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v3.10 — Credit pooling, guardrail tuning and Bedrock throttling retries (2026-12-03)
+
 ### Fix — Bedrock throttling in the prompt categorizer
 
 - **Backoff** — `PromptCategorizer` retries `ThrottlingException`, `ServiceUnavailableException`, `ModelNotReadyException` and `TooManyRequestsException` with exponential backoff and full jitter (up to 8 attempts, cap 20s), bounded by the Lambda's remaining time.
