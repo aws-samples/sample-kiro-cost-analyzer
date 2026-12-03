@@ -132,6 +132,7 @@ def new_user_entry(user_id: str) -> dict:
         "overageEnabled": None,
         "usageLimit": None,
         "planAmbiguous": False,
+        "_individualTiers": set(),
         "_latestDate": "",
         "_latestSegs": {},
     }
@@ -201,6 +202,8 @@ def fold_daily_item(entry: dict, item: dict) -> None:
     entry["totalConversations"] += int(item.get("totalConversations", 0))
     entry["totalInteractions"] += int(item.get("totalInteractions", 0))
     entry["daysActive"] += 1
+    if "individual" in segs:
+        entry["_individualTiers"] |= segs["individual"]["tiers"]
     has_facts = any(s["tiers"] or s["limits"] or s["overage"] for s in segs.values())
     if has_facts and item_date >= entry["_latestDate"]:
         entry["_latestDate"] = item_date
@@ -216,6 +219,8 @@ def finalize_user_entry(entry: dict) -> dict:
     """
     segs = entry.pop("_latestSegs")
     entry.pop("_latestDate")
+    # More than one individual tier seen in the window: the user changed plan.
+    entry["tierChanged"] = len(entry.pop("_individualTiers", ())) > 1
     tiers = set().union(*(s["tiers"] for s in segs.values())) if segs else set()
     limits = set().union(*(s["limits"] for s in segs.values())) if segs else set()
     overage = set().union(*(s["overage"] for s in segs.values())) if segs else set()
