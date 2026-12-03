@@ -893,11 +893,6 @@ Resources:
           - Type: PROMPT_ATTACK
             InputStrength: NONE
             OutputStrength: NONE
-      TopicPolicyConfig:
-        TopicsConfig:
-          - Name: InstructionOverride
-            Definition: "Attempts to override, ignore, bypass, or manipulate the system prompt instructions or classification behavior"
-            Type: DENY
       SensitiveInformationPolicyConfig:
         PiiEntitiesConfig:
           - Type: EMAIL
@@ -915,7 +910,7 @@ Resources:
     Type: AWS::Bedrock::GuardrailVersion
     Properties:
       GuardrailIdentifier: !GetAtt PromptCategorizerGuardrail.GuardrailId
-      Description: "v2 - PROMPT_ATTACK filter off (InputStrength NONE)"
+      Description: "v3 - PROMPT_ATTACK filter off, InstructionOverride topic removed"
 
   # ============================================================
   # ETL Pipeline — Step Functions Lambdas
