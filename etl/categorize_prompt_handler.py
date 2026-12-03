@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 
 import boto3
 from prompt_categorizer import PromptCategorizer
@@ -18,6 +19,8 @@ from shared.categories import CATEGORY_BLOCKED, GUARDRAIL_RULE_UNKNOWN
 from shared.structured_logger import StructuredLogger
 from shared.sk_normalizer import normalize_sk_value
 
+
+_WRITE_MARGIN_SECONDS = 10
 
 # Lazy-initialized singleton for the categorizer (reuse across invocations)
 _categorizer: PromptCategorizer | None = None
@@ -62,7 +65,7 @@ def _read_prompt_from_s3(request_id: str, s3_client=None) -> str:
     return body.get("prompt", "")
 
 
-def categorize_prompt_handler(event, context):  # noqa: ARG001 - Lambda handler contract requires context parameter
+def categorize_prompt_handler(event, context):
     """CategorizePrompt Lambda entry point.
 
     Event from Map Standard::
@@ -109,7 +112,13 @@ def categorize_prompt_handler(event, context):  # noqa: ARG001 - Lambda handler 
 
         # 2. Categorize
         categorizer = _get_categorizer()
-        category, guardrail_rules = categorizer.categorize_detailed(prompt_text)
+        # Leave time for the DynamoDB writes after the Bedrock retries.
+        deadline = None
+        if context is not None:
+            deadline = time.monotonic() + max(
+                0.0, context.get_remaining_time_in_millis() / 1000 - _WRITE_MARGIN_SECONDS
+            )
+        category, guardrail_rules = categorizer.categorize_detailed(prompt_text, deadline)
 
         logger.info(
             "Prompt categorized",

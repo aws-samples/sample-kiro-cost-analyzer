@@ -1247,7 +1247,9 @@ Resources:
       CodeUri: etl/
       Description: ETL pipeline — categorizes a single prompt using Amazon Bedrock Claude Haiku 4.5
       MemorySize: 1024
-      Timeout: 60
+      # 120s: room for Bedrock throttling backoff (bounded by the remaining
+      # time, see categorize_prompt_handler) plus the DynamoDB writes.
+      Timeout: 120
       Layers:
         - !Ref SharedLayer
       Environment:
@@ -1521,7 +1523,10 @@ Resources:
 
           CategorizePrompts:
             Type: Map
-            MaxConcurrency: 50
+            # 25 (was 50): fewer parallel Lambdas calling Bedrock at once.
+            MaxConcurrency: 25
+            # One prompt that keeps failing must not fail the whole run.
+            ToleratedFailurePercentage: 2
             Label: CategorizePrompts
             ItemReader:
               Resource: "arn:aws:states:::s3:getObject"
@@ -1547,6 +1552,17 @@ Resources:
                       IntervalSeconds: 2
                       MaxAttempts: 6
                       BackoffRate: 2.0
+                    # Bedrock throttling that outlasted the in-Lambda backoff,
+                    # and Lambda timeouts: wait longer and try again.
+                    - ErrorEquals:
+                        - BedrockThrottledError
+                        - Sandbox.Timedout
+                        - States.Timeout
+                      IntervalSeconds: 10
+                      MaxAttempts: 5
+                      BackoffRate: 2.0
+                      MaxDelaySeconds: 120
+                      JitterStrategy: FULL
             ResultWriter:
               Resource: "arn:aws:states:::s3:putObject"
               Parameters:

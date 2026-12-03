@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+### Fix — Bedrock throttling in the prompt categorizer
+
+- **Backoff** — `PromptCategorizer` retries `ThrottlingException`, `ServiceUnavailableException`, `ModelNotReadyException` and `TooManyRequestsException` with exponential backoff and full jitter (up to 8 attempts, cap 20s), bounded by the Lambda's remaining time.
+- **No false errors** — if throttling outlasts the budget, the Lambda raises `BedrockThrottledError`; the prompt stays `NOT_CATEGORIZED` (no "Classification Error", no counters). Other errors behave as before.
+- **State machine** — `CategorizeOnePrompt` retries `BedrockThrottledError`, `Sandbox.Timedout` and `States.Timeout` (backoff 2.0, `JitterStrategy: FULL`); `CategorizePrompts` tolerates 2% failed items and runs 25 in parallel (was 50). Lambda timeout 60s to 120s.
+
 ### Feature — credit pooling compatibility
 
 - **Ingestion** — `Usage_Limit` is parsed (999999 = no individual limit, absent = unknown) and stored with the reported `Overage_Enabled` on each daily row. No schema change; existing rows are not reprocessed.
