@@ -12,6 +12,10 @@
 - **Legacy day + same-day row** — the first update of a pre-segment day snapshots its tier and total atomically (`legacyTier`/`legacyCredits`); no backfill or reprocessing.
 - **UI/API** — EN/PT-BR cards, note and a per-user *Usage Limit* column (number, no individual limit, unknown); no pool balance, seats or forecasts. See [Credit pooling](features.md#credit-pooling) for historical limits.
 
+### Config — guardrail PROMPT_ATTACK filter off
+
+- **Guardrail** — `PromptCategorizerGuardrail` PROMPT_ATTACK `InputStrength` is now `NONE` (it blocked about 96% of blocked prompts). Other filters, PII, the InstructionOverride topic are unchanged. `PromptCategorizerGuardrailVersion` Description changed so CloudFormation publishes a new version used by `GUARDRAIL_VERSION`.
+
 ## v3.9.1 — ETL source adapters and complete RecordStatus aggregation (2026-09-14)
 
 ### Refactor — extensible ETL source adapters (#55)

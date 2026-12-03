@@ -891,7 +891,7 @@ Resources:
             InputStrength: MEDIUM
             OutputStrength: NONE
           - Type: PROMPT_ATTACK
-            InputStrength: MEDIUM
+            InputStrength: NONE
             OutputStrength: NONE
       TopicPolicyConfig:
         TopicsConfig:
@@ -915,7 +915,7 @@ Resources:
     Type: AWS::Bedrock::GuardrailVersion
     Properties:
       GuardrailIdentifier: !GetAtt PromptCategorizerGuardrail.GuardrailId
-      Description: "Initial version for KCA prompt categorizer"
+      Description: "v2 - PROMPT_ATTACK filter off (InputStrength NONE)"
 
   # ============================================================
   # ETL Pipeline — Step Functions Lambdas
