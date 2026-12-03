@@ -4,6 +4,14 @@
 
 ## Unreleased
 
+### Fix — plan governance review
+
+- **Simulation** — both sides use the same credits (extra credits are charged in the current cost); verdict card "Pool saves/costs $X/month" over the last 3 closed months with a month chart; people with no use are excluded by default and their share is shown; pool overage renamed to pool add-on credits (setting key `poolAddOnPricePerCredit`, the old key is still read).
+- **Charts** — counts inside segments, totals, whole-number axis, one fixed color per plan and a separate band palette; ">75% to 100%+" merged with a toggle; click a segment to open the list; empty cells are not links.
+- **Months** — opens on the last closed month; month labels "nov/2026"; loading state when the month changes; one table scan per request.
+- **People** — Users tab shows plan name, allowance, % of plan and band (with filter); user page has a Plan card; the list of people with no use shows months since last use; a blank tier with limit 50 is read as Free (out of scope); not-counted groups link to their people.
+- **Copy** — plainer labels in English and Brazilian Portuguese; Plan Pricing settings describe their use and name each plan.
+
 ### Feature — plan utilization and pool simulation
 
 - **Plan governance tab** — governance table, utilization by plan (five buckets plus pending activation), active users by band and plan, user drill-down, and a pool simulation (individual cost vs `seats x seat price`, capacity vs consumption, extra credits needed). EN and PT-BR.
