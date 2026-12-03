@@ -17,9 +17,7 @@ This document describes the architecture of the Kiro Cost Analyzer sample: the h
 
 ## High-level overview
 
-![Architecture diagram showing the frontend React SPA connecting to Amazon API Gateway and AWS Lambda backend, which integrates with Amazon DynamoDB, Amazon S3, Amazon Cognito, and a Git-Kiro Correlation Agent using Amazon Bedrock AgentCore and Claude Sonnet 4.6 with GitHub and GitLab tools](architecture.png)
-
-> The `.drawio` source now includes the GitLab egress path alongside the existing GitHub one (see the [GitLab integration prerequisites](deploy.md#gitlab-integration-prerequisites) in the deploy guide). Re-exporting `architecture.png` from the updated source is a manual draw.io step left to the maintainer — the image above still shows the GitHub-only agent group.
+![Architecture diagram: users reach the frontend on Amazon CloudFront and Amazon S3 and sign in with Amazon Cognito; Amazon API Gateway, authorized by Cognito, calls the Backend API Lambda, which reads and writes Amazon DynamoDB, the S3 data bucket and SSM Parameter Store and invokes a Correlation Worker Lambda; the worker calls the Git-Kiro Correlation Agent on Amazon Bedrock AgentCore Runtime with Claude Sonnet 4.6, a GitHub Tool through AgentCore Gateway, a GitLab Tool over HTTPS and a Kiro Data Tool Lambda that queries DynamoDB; an EventBridge Scheduler starts the Step Functions ETL pipeline, which reads the Kiro source S3 bucket and runs ListFiles, a Distributed Map of Parse and Writer, RecordStatus, ListUncategorized, a Map of CategorizePrompt calling Bedrock Claude Haiku 4.5 with a guardrail, and ReconcileUsers against IAM Identity Center](architecture.png)
 
 **Stack:** AWS SAM · Python 3.13 · React 19 · TypeScript · Cloudscape · AWS Step Functions · Amazon DynamoDB · Amazon S3 · Amazon Cognito · AWS IAM Identity Center · Amazon Bedrock · Amazon Bedrock AgentCore.
 
