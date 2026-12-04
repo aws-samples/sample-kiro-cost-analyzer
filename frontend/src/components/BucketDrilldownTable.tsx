@@ -95,7 +95,7 @@ export default function BucketDrilldownTable({ month, target, onDismiss }: Props
                   },
                 ]
               : [
-                  { id: 'credits', header: t('planUtilization.drill.credits'), cell: (u: BucketUser) => formatNumber(u.credits) },
+                  { id: 'credits', header: t('planUtilization.drill.credits'), cell: (u: BucketUser) => formatNumber(u.credits, { maximumFractionDigits: 2 }) },
                 ]),
             ...(target.kind === 'bucket' && !isPending
               ? [
@@ -135,6 +135,7 @@ export default function BucketDrilldownTable({ month, target, onDismiss }: Props
           ]}
           empty={<Box textAlign="center">{error ?? t('planUtilization.drill.empty')}</Box>}
         />
+        {hasSuggestion && <Box color="text-body-secondary">{t('planUtilization.drill.suggestionNote')}</Box>}
         {hasSuggestion && (
           <Link
             href="/?tab=recommendations"
