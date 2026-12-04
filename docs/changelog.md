@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+### Fix — demo polish and safe YAML loading
+
+- **Plan governance UI** — plan label, two-decimal credits in the drill-down and a drill suggestion note (#85).
+- **Tests** — `test_categorizer_throttling.py` loads `template.yaml` with a `SafeLoader` instance instead of `yaml.load` (ACAT UnsafeYAMLLoad); CloudFormation tags still resolve (#86).
+
 ## v3.11 — Plan governance, reconcile guard and inactive-subscriber rule (2026-12-04)
 
 ### Fix — ReconcileUsers and inactive subscribers
