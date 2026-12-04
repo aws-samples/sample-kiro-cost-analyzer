@@ -46,7 +46,7 @@ def user_names_table(monkeypatch):
             "status": "ACTIVE",
         })
         table.put_item(Item={
-            "userId": "u-pre-feature",
+            "userId": "a1b2c3d4-0000-4000-8000-000000000001",
             "displayName": "Pre-Feature",
             "userName": "old@co",
             # No status field — represents rows written before this feature.
@@ -93,7 +93,7 @@ def test_user_in_idc_keeps_status_active(user_names_table):
     # All three users present in IDC.
     with patch("boto3.client") as mock_boto_client:
         mock_boto_client.return_value = _make_idc_client(
-            ["u-active", "u-pre-feature", "u-tombstoned"]
+            ["u-active", "a1b2c3d4-0000-4000-8000-000000000001", "u-tombstoned"]
         )
         result = reconcile_users_handler({}, None)
 
@@ -112,7 +112,7 @@ def test_user_in_idc_keeps_status_active(user_names_table):
 def test_user_removed_from_idc_is_tombstoned(user_names_table):
     from etl.reconcile_users_handler import reconcile_users_handler
 
-    # u-pre-feature has been removed from IDC but is still in our cache.
+    # a1b2c3d4-0000-4000-8000-000000000001 has been removed from IDC but is still in our cache.
     with patch("boto3.client") as mock_boto_client:
         mock_boto_client.return_value = _make_idc_client(["u-active", "u-tombstoned"])
         result = reconcile_users_handler({}, None)
@@ -121,7 +121,7 @@ def test_user_removed_from_idc_is_tombstoned(user_names_table):
     assert result["tombstoned"] == 1
 
     # Verify the row was tombstoned but its history was preserved.
-    item = user_names_table.get_item(Key={"userId": "u-pre-feature"})["Item"]
+    item = user_names_table.get_item(Key={"userId": "a1b2c3d4-0000-4000-8000-000000000001"})["Item"]
     assert item["status"] == "TOMBSTONED"
     assert item["tombstonedAt"] is not None
     assert item["displayName"] == "Pre-Feature"  # history preserved
@@ -136,11 +136,11 @@ def test_active_user_status_lazily_upgraded(user_names_table):
 
     with patch("boto3.client") as mock_boto_client:
         mock_boto_client.return_value = _make_idc_client(
-            ["u-active", "u-pre-feature", "u-tombstoned"]
+            ["u-active", "a1b2c3d4-0000-4000-8000-000000000001", "u-tombstoned"]
         )
         reconcile_users_handler({}, None)
 
-    item = user_names_table.get_item(Key={"userId": "u-pre-feature"})["Item"]
+    item = user_names_table.get_item(Key={"userId": "a1b2c3d4-0000-4000-8000-000000000001"})["Item"]
     assert item["status"] == "ACTIVE"
 
 
@@ -167,7 +167,7 @@ def test_idc_error_does_not_tombstone_anyone(user_names_table):
     item = user_names_table.get_item(Key={"userId": "u-active"})["Item"]
     assert item["status"] == "ACTIVE"
     # The pre-feature row was not touched (still has no status).
-    item = user_names_table.get_item(Key={"userId": "u-pre-feature"})["Item"]
+    item = user_names_table.get_item(Key={"userId": "a1b2c3d4-0000-4000-8000-000000000001"})["Item"]
     assert "status" not in item
     # The tombstoned row was not touched.
     item = user_names_table.get_item(Key={"userId": "u-tombstoned"})["Item"]
@@ -213,19 +213,72 @@ def test_unnamed_analytics_user_missing_from_idc_is_tombstoned(user_names_table,
         ],
         BillingMode="PAY_PER_REQUEST",
     )
-    for uid in ("u-ghost", "u-new-in-idc", "u-active"):
-        analytics.put_item(Item={"PK": f"USER#{uid}", "SK": "ACTIVITY_SUMMARY"})
+    for uid in ("a1b2c3d4-0000-4000-8000-000000000002", "u-new-in-idc", "u-active"):
+        analytics.put_item(
+            Item={"PK": f"USER#{uid}", "SK": "ACTIVITY_SUMMARY", "lastActiveDate": "2026-03-01"}
+        )
         analytics.put_item(Item={"PK": f"USER#{uid}", "SK": "STATS#DAILY#2026-03-01"})
 
     with patch("boto3.client") as mock_boto_client:
         mock_boto_client.return_value = _make_idc_client(
-            ["u-active", "u-pre-feature", "u-tombstoned", "u-new-in-idc"]
+            ["u-active", "a1b2c3d4-0000-4000-8000-000000000001", "u-tombstoned", "u-new-in-idc"]
         )
         result = reconcile_users_handler({}, None)
 
     assert result["status"] == "ok"
-    ghost = user_names_table.get_item(Key={"userId": "u-ghost"})["Item"]
+    ghost = user_names_table.get_item(Key={"userId": "a1b2c3d4-0000-4000-8000-000000000002"})["Item"]
     assert ghost["status"] == "TOMBSTONED"
     assert "tombstonedAt" in ghost
     new = user_names_table.get_item(Key={"userId": "u-new-in-idc"})["Item"]
     assert new["status"] == "ACTIVE"
+
+
+def _analytics_table():
+    ddb = boto3.resource("dynamodb", region_name="us-east-1")
+    return ddb.create_table(
+        TableName="TestAnalyticsTable",
+        KeySchema=[
+            {"AttributeName": "PK", "KeyType": "HASH"},
+            {"AttributeName": "SK", "KeyType": "RANGE"},
+        ],
+        AttributeDefinitions=[
+            {"AttributeName": "PK", "AttributeType": "S"},
+            {"AttributeName": "SK", "AttributeType": "S"},
+        ],
+        BillingMode="PAY_PER_REQUEST",
+    )
+
+
+def test_recent_and_non_idc_users_are_never_tombstoned(user_names_table, monkeypatch):
+    """Active within 90 days, or an id that is not in IDC format: left alone.
+    Four old IDC-format users are still tombstoned."""
+    import datetime
+
+    from etl.reconcile_users_handler import reconcile_users_handler
+
+    monkeypatch.setenv("ANALYTICS_TABLE", "TestAnalyticsTable")
+    analytics = _analytics_table()
+    today = datetime.date.today()
+    recent = (today - datetime.timedelta(days=1)).isoformat()
+    old = (today - datetime.timedelta(days=217)).isoformat()
+    non_idc = "crew-45d7rhf2k8thh5br92pkm5hh7t"
+    recent_idc = "d3ec1a4a-0000-4000-8000-00000000000a"
+    olds = [f"{p}-0000-4000-8000-00000000000b" for p in ("f3ec3a0a", "438cfaba", "b3cc3a1a", "d3ec1a4a")]
+    for uid, last in [(non_idc, recent), (recent_idc, recent), *[(u, old) for u in olds]]:
+        analytics.put_item(Item={"PK": f"USER#{uid}", "SK": "ACTIVITY_SUMMARY", "lastActiveDate": last})
+    # Named row, recent activity, absent from IDC.
+    user_names_table.put_item(Item={"userId": "e3ec1a4a-0000-4000-8000-00000000000c", "status": "ACTIVE"})
+    analytics.put_item(
+        Item={"PK": "USER#e3ec1a4a-0000-4000-8000-00000000000c", "SK": "ACTIVITY_SUMMARY", "lastActiveDate": recent}
+    )
+
+    with patch("boto3.client") as mock_boto_client:
+        mock_boto_client.return_value = _make_idc_client(["u-active"])
+        result = reconcile_users_handler({}, None)
+
+    assert result["status"] == "ok"
+    for uid in (non_idc, recent_idc, "e3ec1a4a-0000-4000-8000-00000000000c"):
+        item = user_names_table.get_item(Key={"userId": uid}).get("Item", {})
+        assert item.get("status") != "TOMBSTONED", uid
+    for uid in olds:
+        assert user_names_table.get_item(Key={"userId": uid})["Item"]["status"] == "TOMBSTONED"
