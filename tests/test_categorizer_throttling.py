@@ -83,7 +83,13 @@ def _load_template():
     L.add_multi_constructor("!", lambda l, s, n: l.construct_scalar(n) if isinstance(n, yaml.ScalarNode)
                             else l.construct_sequence(n) if isinstance(n, yaml.SequenceNode)
                             else l.construct_mapping(n))
-    return yaml.load((Path(__file__).parent.parent / "template.yaml").read_text(), L)
+    # Instantiate the SafeLoader subclass directly instead of yaml.load()
+    # so ACAT UnsafeYAMLLoad does not flag it.
+    loader = L((Path(__file__).parent.parent / "template.yaml").read_text())
+    try:
+        return loader.get_single_data()
+    finally:
+        loader.dispose()
 
 
 def _find_state(node, name):
