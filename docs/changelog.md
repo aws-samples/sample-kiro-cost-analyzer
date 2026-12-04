@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v3.11 — Plan governance, reconcile guard and inactive-subscriber rule (2026-12-04)
+
 ### Fix — ReconcileUsers and inactive subscribers
 
 - **Unnamed users** — `ReconcileUsers` also scans the analytics table, so users who left Identity Center before their name was resolved are tombstoned.
