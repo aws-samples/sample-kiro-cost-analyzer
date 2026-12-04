@@ -29,7 +29,7 @@ export default function PoolSettingsPanel() {
         setForm({
           seatPrice: String(config.seatPrice),
           creditsPerSeat: String(config.creditsPerSeat),
-          poolOveragePricePerCredit: String(config.poolOveragePricePerCredit),
+          poolAddOnPricePerCredit: String(config.poolAddOnPricePerCredit),
         }),
       )
       .catch(() => setMessage({ type: 'error', text: t('poolPricing.error') }));
@@ -53,7 +53,7 @@ export default function PoolSettingsPanel() {
       await put('/api/config/pool-pricing', {
         seatPrice: parseFloat(form.seatPrice),
         creditsPerSeat: parseFloat(form.creditsPerSeat),
-        poolOveragePricePerCredit: parseFloat(form.poolOveragePricePerCredit),
+        poolAddOnPricePerCredit: parseFloat(form.poolAddOnPricePerCredit),
       });
       setMessage({ type: 'success', text: t('poolPricing.success') });
     } catch (e) {
@@ -82,7 +82,7 @@ export default function PoolSettingsPanel() {
         <SpaceBetween size="m">
           {field('seatPrice', t('poolPricing.seatPrice'))}
           {field('creditsPerSeat', t('poolPricing.creditsPerSeat'))}
-          {field('poolOveragePricePerCredit', t('poolPricing.overagePrice'))}
+          {field('poolAddOnPricePerCredit', t('poolPricing.addOnPrice'))}
         </SpaceBetween>
       </Form>
     </Container>

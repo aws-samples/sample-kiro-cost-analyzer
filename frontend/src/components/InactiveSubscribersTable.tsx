@@ -37,6 +37,7 @@ export default function InactiveSubscribersTable({
           counter={`(${summary.totalInactive})`}
           description={t('recommendations.inactive.description', {
             days: summary.thresholdDays,
+            maxDays: summary.maxDays ?? 90,
             wasted: formatCurrency(summary.totalAnnualWastedCost),
           })}
         >

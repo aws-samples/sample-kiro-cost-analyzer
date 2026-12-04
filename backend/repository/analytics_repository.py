@@ -717,6 +717,42 @@ class AnalyticsRepository:
             "summary": summary,
         }
 
+    def scan_user_months(
+        self, start_date: str | None = None, end_date: str | None = None
+    ) -> dict[str, dict[str, dict]]:
+        """One scan of ``STATS#DAILY#`` items, aggregated per calendar month and user.
+
+        Returns ``{"YYYY-MM": {userId: entry}}``. Each entry is built with the
+        same ``fold_daily_item`` / ``finalize_user_entry`` rules as
+        ``scan_user_stats``, so a month's numbers match the per-user totals.
+        """
+        filter_expr = Attr("SK").begins_with("STATS#DAILY#")
+        if start_date:
+            filter_expr = filter_expr & Attr("SK").gte(f"STATS#DAILY#{start_date}")
+        if end_date:
+            filter_expr = filter_expr & Attr("SK").lte(f"STATS#DAILY#{end_date}")
+        kwargs: dict = {"FilterExpression": filter_expr}
+        months: dict[str, dict[str, dict]] = {}
+        while True:
+            response = self._table.scan(**kwargs)
+            for item in response.get("Items", []):
+                pk = item.get("PK", "")
+                if pk == "GLOBAL":
+                    continue
+                user_id = pk.replace("USER#", "", 1) if pk.startswith("USER#") else pk
+                month = item.get("SK", "").replace("STATS#DAILY#", "")[:7]
+                bucket = months.setdefault(month, {})
+                if user_id not in bucket:
+                    bucket[user_id] = new_user_entry(user_id)
+                fold_daily_item(bucket[user_id], item)
+            if not response.get("LastEvaluatedKey"):
+                break
+            kwargs["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+        return {
+            m: {uid: self._convert_decimals(finalize_user_entry(e)) for uid, e in users.items()}
+            for m, users in months.items()
+        }
+
     # ------------------------------------------------------------------
     # 8. Analysis cache (ANALYSIS#{date}#{id})
     # ------------------------------------------------------------------

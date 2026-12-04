@@ -66,3 +66,16 @@ Backend first: plan catalogue and the pure engine, then API and SSM config, then
     - _Requirements: 10_
 
 - [x] 8. Checkpoint: backend `pytest`, frontend `vitest` and `tsc` pass; demo deploy only with `make deploy` and owner approval
+
+## Revision 2: review fixes (all done)
+
+- [x] 9. Backend: `scan_user_months`, default closed month, pending with months since last use, probable Free, `group` and `userId` queries, drill-down suggestion and `75+`, same-base simulation with N-month average and verdict, add-on rename (old key still read), per-tier unused value and average use, `plan_facts` in `/api/usage`
+  - _Requirements: 1, 2.6, 3, 4, 5.6, 6, 7, 12_
+- [x] 10. Frontend: `StackedBarChart` (counts in segments, totals, whole-number axis, buttons), fixed plan palette and separate band palette, merged 75-100+ with toggle, month formatting and loading state, verdict card, per-month chart, pending toggle and share, per-plan table, not-counted card links, drill-down groups, Users tab plan columns and filter, user page Plan card, Settings copy and card titles
+  - _Requirements: 1.4, 4, 5, 6, 7, 12, 13_
+- [x] 11. Texts en and pt-BR per the review text table
+  - _Requirements: 9, 13_
+- [x] 12. Tests: pytest (same base, average, pending default, default month, probable Free, drill-down suggestion, plan facts, repository fold) and vitest (counts in segments, no zero links, whole-number axis, colors, verdict, pending toggle, month change loading, users tab, plan card)
+  - _Requirements: 3, 4, 5, 7, 12_
+- [x] 13. Docs and checkpoint
+  - _Requirements: 10_

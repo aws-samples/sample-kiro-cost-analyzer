@@ -213,3 +213,18 @@ A rough illustration of the effect to be explained in the UI: a seat of Pro cost
 - Charts use `@cloudscape-design/components/bar-chart` (already installed); no new dependency. Cloudscape draws no label above a stack, so the vertical chart shows the plan total in the column label, e.g. "Kiro Pro (682)". Drill-down opens from the count link in the chart popover or from the data table under the horizontal chart.
 - `scan_user_stats` entries gain `tierChanged` (more than one individual tier seen in the window).
 - Validation and parsing of `tier-pricing` needed no change after Free was removed.
+
+
+## Revision 2: review fixes
+
+- **One scan, per month.** `AnalyticsRepository.scan_user_months()` folds `STATS#DAILY#` items into `{month: {userId: entry}}` with the same fold rules as `scan_user_stats`. The utilization, pending, simulation and per-user history all read this one structure (the earlier design scanned once per month plus a lifetime scan and an activity-summary scan).
+- **Months.** Default month is the latest closed month with data; `availableMonths` carries `{month, partial}`.
+- **Pending.** Built from the same structure: people in an earlier month and absent from the period; plan and `lastUseMonth` from their last month; `monthsSinceLastUse` counted to the end of the period; pooled or unclear last plans are skipped.
+- **Free.** `FREE` and a blank tier with `Usage_Limit` 50 go to `excluded`; the drill-down supports `group=unknown|ambiguous|pooled|excluded`.
+- **Simulation** (`GET /api/usage/pool-simulation?month&months=3&includePending=false&seatPrice&creditsPerSeat&poolAddOnPrice`): per month `simulate_pool` (same credits on both sides, see Formulas), then `summarize_months` averages closed months and returns `verdict` (`saves|costs|even`), `amount`, `monthsAveraged`, `pendingCurrentCost`. The response carries `months` (for the chart), `selected` (detail with `perTier`, `pendingShare`) and `poolConfig`. `Usage_Limit` and `Overage_Enabled` no longer change the cost.
+- **Formulas (replace the earlier ones).** Current = sum over seats of `price + max(credits - allowance, 0) * rate`. Pool = `seats * seatPrice + max(consumed - seats * creditsPerSeat, 0) * poolAddOnPrice`. Delta = pool - current; negative means the pool saves. Average use per seat = consumed / seats.
+- **Tier rows** add `unusedValue` (unused credits / allowance x price, active people only), `avgUtilizationPct` and `pendingMonthlyCost`.
+- **Drill-down** adds `suggestedTier` and `monthlySaving` (cheapest plan for that month's credits, with overage) and the merged bucket `75+`.
+- **Charts.** `StackedBarChart` (HTML/CSS, Cloudscape design tokens): segments are buttons with the count inside, only drawn when above zero; totals at the end of a row or above a column; whole-number axis (`integerTicks`). Plan colors and band colors come from `utils/planColors.ts` (Pro `#3b4fd8`, Pro+ `#8a3ffc`, Pro Max `#d6336c`, Power `#7a1030`; bands: cyan ramp light to dark). The month-by-month cost chart in the simulation keeps the Cloudscape `BarChart` (dollars, grouped).
+- **Plan facts.** `plan_facts()` feeds `/api/usage` (Users tab columns and band filter). `GET /api/usage/plan-utilization?userId=&months=6` feeds the user page Plan card.
+- **Properties added.** (10) The consumed credits are the same on both sides of one simulation. (11) Unused credits plus used credits equal allowance x active people (pending are not in the unused total). (12) The average is over closed months only. (13) Pending are not seats unless the toggle is on. (14) `75+` equals `75-100` plus `100+`. (15) A segment or table cell with zero people is not clickable.

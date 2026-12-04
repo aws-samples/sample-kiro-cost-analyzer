@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime
 import os
+import re
 
 import boto3
 
@@ -60,6 +61,55 @@ def _scan_user_names_table(table) -> list[dict]:
         items.extend(resp.get("Items", []))
         if "LastEvaluatedKey" not in resp:
             return items
+        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+
+
+# Identity Center UserIds are UUIDs, optionally with a 10-hex-digit first group.
+# Anything else (e.g. ``crew-...`` ids) cannot be looked up in IDC, so its
+# absence from ListUsers proves nothing and it must never be tombstoned.
+_IDC_ID_RE = re.compile(
+    r"^[0-9a-f]{8,10}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
+)
+RECENT_ACTIVITY_DAYS = 90
+
+
+def _may_tombstone(user_id: str, last_active: str | None, today: str) -> bool:
+    """False for ids IDC cannot vouch for and for users active in the last 90 days."""
+    if not _IDC_ID_RE.match(user_id):
+        return False
+    if last_active:
+        try:
+            idle = (datetime.date.fromisoformat(today) - datetime.date.fromisoformat(last_active[:10])).days
+        except ValueError:
+            return False  # unreadable date: fail safe
+        if idle < RECENT_ACTIVITY_DAYS:
+            return False
+    return True
+
+
+def _scan_analytics_user_ids(table) -> dict[str, str | None]:
+    """Map every userId with an ACTIVITY_SUMMARY row to its ``lastActiveDate``.
+
+    One summary row exists per user that ever generated activity, so this is
+    the full population of users the dashboard can show, including users
+    whose name was never resolved (they left IDC before the first parse) and
+    therefore never got a UserNamesTable row.
+    """
+    from boto3.dynamodb.conditions import Attr
+
+    ids: dict[str, str | None] = {}
+    kwargs: dict = {
+        "FilterExpression": Attr("SK").eq("ACTIVITY_SUMMARY"),
+        "ProjectionExpression": "PK, SK, lastActiveDate",
+    }
+    while True:
+        resp = table.scan(**kwargs)
+        for item in resp.get("Items", []):
+            pk = item.get("PK", "")
+            if pk.startswith("USER#"):
+                ids[pk[len("USER#"):]] = item.get("lastActiveDate")
+        if "LastEvaluatedKey" not in resp:
+            return ids
         kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
 
 
@@ -169,12 +219,33 @@ def reconcile_users_handler(event, context):  # noqa: ARG001 - Lambda contract
         "update_failed": 0,
     }
 
+    # Users with analytics but no names row (never resolved, already gone from
+    # IDC) are invisible to the loop below. Seed a row so they are classified
+    # (and tombstoned) like any other. Best-effort: a failure here only
+    # skips the seeding and never aborts the run.
+    last_active: dict[str, str | None] = {}
+    analytics_table_name = os.environ.get("ANALYTICS_TABLE", "")
+    if analytics_table_name:
+        try:
+            known = {r.get("userId") for r in rows}
+            last_active = _scan_analytics_user_ids(dynamodb.Table(analytics_table_name))
+            rows = rows + [{"userId": uid} for uid in sorted(set(last_active) - known)]
+        except Exception as exc:
+            logger.error(
+                "Analytics user scan failed — skipping unnamed users",
+                errorType=type(exc).__name__,
+            )
+
     for row in rows:
         user_id = row.get("userId")
         if not user_id:
             continue
 
         decision = classify_row(row, idc_user_ids, today)
+        if decision == "tombstone" and not _may_tombstone(
+            user_id, last_active.get(user_id), today
+        ):
+            decision = "noop"
 
         if decision == "noop":
             counters["noop"] += 1

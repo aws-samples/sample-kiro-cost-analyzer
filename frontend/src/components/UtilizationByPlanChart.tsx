@@ -1,90 +1,103 @@
-import BarChart from '@cloudscape-design/components/bar-chart';
 import Container from '@cloudscape-design/components/container';
 import Header from '@cloudscape-design/components/header';
 import Box from '@cloudscape-design/components/box';
 import Link from '@cloudscape-design/components/link';
 import ExpandableSection from '@cloudscape-design/components/expandable-section';
 import Table from '@cloudscape-design/components/table';
+import Toggle from '@cloudscape-design/components/toggle';
+import SpaceBetween from '@cloudscape-design/components/space-between';
 import { useI18n } from '../i18n/useI18n';
 import { tierDisplayName } from '../utils/tierNames';
+import { planColor } from '../utils/planColors';
+import StackedBarChart, { type StackBar } from './StackedBarChart';
 import type { DrillBucket, PlanUtilizationTier } from '../types';
 
-/** Rows top to bottom: highest utilization first, pending last. */
-export const ROW_ORDER: DrillBucket[] = ['100+', '75-100', '50-75', '25-50', '0-25', 'pending'];
+/** Rows top to bottom: highest utilization first, pending last. `75+` is 75-100 and 100+ together. */
+export const ROWS_MERGED: DrillBucket[] = ['75+', '50-75', '25-50', '0-25', 'pending'];
+export const ROWS_SPLIT: DrillBucket[] = ['100+', '75-100', '50-75', '25-50', '0-25', 'pending'];
+
+export function countFor(t: PlanUtilizationTier, b: DrillBucket): number {
+  if (b === 'pending') return t.pending;
+  if (b === '75+') return t.buckets['75-100'] + t.buckets['100+'];
+  return t.buckets[b];
+}
 
 interface Props {
   tiers: PlanUtilizationTier[];
+  splitOver100: boolean;
+  onSplitChange: (split: boolean) => void;
   onDrill: (tier: string, bucket: DrillBucket) => void;
 }
 
-const count = (t: PlanUtilizationTier, b: DrillBucket) => (b === 'pending' ? t.pending : t.buckets[b]);
-
-/** Horizontal stacked bars: one row per bucket, stacked by plan. */
-export default function UtilizationByPlanChart({ tiers, onDrill }: Props) {
+/** Horizontal stacked bars: one row per bucket, stacked by plan, count inside each segment. */
+export default function UtilizationByPlanChart({ tiers, splitOver100, onSplitChange, onDrill }: Props) {
   const { t, formatNumber } = useI18n();
-  const label = (b: DrillBucket) => t(`planUtilization.bucket.${b}` as never) as string;
-  const names = new Map(tiers.map((r) => [tierDisplayName(r.tier, t), r.tier]));
-  const series = tiers.map((r) => ({
-    title: tierDisplayName(r.tier, t),
-    type: 'bar' as const,
-    data: ROW_ORDER.map((b) => ({ x: label(b), y: count(r, b) })),
+  const rows = splitOver100 ? ROWS_SPLIT : ROWS_MERGED;
+  const label = (b: DrillBucket) =>
+    t(b === '75+' ? 'planUtilization.bucket.75+' : (`planUtilization.bucket.${b}` as never)) as string;
+  const name = (code: string) => tierDisplayName(code, t);
+
+  const bars: StackBar[] = rows.map((b) => ({
+    key: b,
+    label: label(b),
+    segments: tiers.map((r) => ({ key: r.tier, label: name(r.tier), value: countFor(r, b), color: planColor(r.tier) })),
   }));
-  const rowKey = new Map(ROW_ORDER.map((b) => [label(b), b]));
 
   return (
     <Container
       header={
-        <Header variant="h2" description={t('planUtilization.byPlan.description')}>
+        <Header
+          variant="h2"
+          description={t('planUtilization.byPlan.description')}
+          actions={
+            <Toggle checked={splitOver100} onChange={({ detail }) => onSplitChange(detail.checked)}>
+              {t('planUtilization.splitOver100')}
+            </Toggle>
+          }
+        >
           {t('planUtilization.byPlan.title')}
         </Header>
       }
     >
-      <BarChart
-        series={series}
-        stackedBars
-        horizontalBars
-        xScaleType="categorical"
-        xDomain={ROW_ORDER.map(label)}
-        yDomain={[0, Math.max(1, ...ROW_ORDER.map((b) => tiers.reduce((s, r) => s + count(r, b), 0)))]}
-        xTitle={t('planUtilization.byPlan.xTitle')}
-        yTitle={t('planUtilization.byPlan.yTitle')}
-        ariaLabel={t('planUtilization.byPlan.title')}
-        legendTitle={t('planUtilization.legend')}
-        height={340}
-        detailPopoverSeriesContent={({ series: s, x, y }) => ({
-          key: s.title,
-          value: (
-            <Link
-              onFollow={() => {
-                const tier = names.get(s.title);
-                const bucket = rowKey.get(String(x));
-                if (tier && bucket) onDrill(tier, bucket);
-              }}
-            >
-              {formatNumber(y)}
-            </Link>
-          ),
-        })}
-        empty={<Box textAlign="center">{t('planUtilization.empty')}</Box>}
-        noMatch={<Box textAlign="center">{t('common.empty.noMatch')}</Box>}
-      />
-      <ExpandableSection headerText={t('planUtilization.dataTable')} variant="footer">
-        <Table
-          variant="embedded"
-          items={ROW_ORDER}
-          trackBy={(b) => b}
-          columnDefinitions={[
-            { id: 'bucket', header: t('planUtilization.bucketColumn'), cell: (b) => label(b) },
-            ...tiers.map((r) => ({
-              id: r.tier,
-              header: tierDisplayName(r.tier, t),
-              cell: (b: DrillBucket) => (
-                <Link onFollow={() => onDrill(r.tier, b)}>{formatNumber(count(r, b))}</Link>
-              ),
-            })),
-          ]}
+      <SpaceBetween size="m">
+        <StackedBarChart
+          bars={bars}
+          orientation="horizontal"
+          ariaLabel={t('planUtilization.byPlan.title')}
+          formatNumber={formatNumber}
+          segmentName={(bar, seg) =>
+            t('planUtilization.segmentName', { plan: seg.label, band: bar.label, count: seg.value })}
+          onSegmentClick={(bar, seg) => onDrill(seg.key, bar.key as DrillBucket)}
         />
-      </ExpandableSection>
+        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }} aria-label={t('planUtilization.legend')} role="list">
+          {tiers.map((r) => (
+            <span key={r.tier} role="listitem" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: 2, background: planColor(r.tier) }} />
+              {name(r.tier)}
+            </span>
+          ))}
+        </div>
+        <ExpandableSection headerText={t('planUtilization.dataTable')} variant="footer">
+          <Table
+            variant="embedded"
+            items={rows}
+            trackBy={(b) => b}
+            columnDefinitions={[
+              { id: 'bucket', header: t('planUtilization.bucketColumn'), cell: (b) => label(b) },
+              ...tiers.map((r) => ({
+                id: r.tier,
+                header: name(r.tier),
+                cell: (b: DrillBucket) => {
+                  const n = countFor(r, b);
+                  // An empty cell is plain text, never a link to an empty list.
+                  return n > 0 ? <Link onFollow={() => onDrill(r.tier, b)}>{formatNumber(n)}</Link> : formatNumber(n);
+                },
+              })),
+            ]}
+            empty={<Box textAlign="center">{t('planUtilization.empty')}</Box>}
+          />
+        </ExpandableSection>
+      </SpaceBetween>
     </Container>
   );
 }

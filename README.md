@@ -16,6 +16,7 @@ A serverless sample for analyzing Kiro Enterprise credit usage and developer imp
 
 - **Dashboard and analytics** — Account overview, per-user usage table (search, filter, CSV/JSON export), model and trigger distribution.
 - **Tier optimization** — Per-user upgrade/downgrade recommendations and an annual savings estimate.
+- **Plan governance** — Plan utilization by tier and band, pool simulation with a savings verdict over the last closed months, and plan columns in the Users tab.
 - **User engagement** — Engagement funnel, churn-risk and dormant-user detection with configurable thresholds.
 - **AI-powered analysis** — On-demand Git-Kiro correlation (Claude Sonnet 4.6 via Bedrock AgentCore) and automatic prompt categorization (Claude Haiku 4.5).
 - **Internationalization** — English (default) and Brazilian Portuguese, runtime switching, dark mode, locale-aware formatting.

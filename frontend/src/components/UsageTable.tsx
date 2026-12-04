@@ -15,6 +15,7 @@ import { useI18n } from '../i18n/useI18n';
 import { get } from '../api/client';
 import TierBadge from './TierBadge';
 import RecommendationModal from './RecommendationModal';
+import { tierDisplayName } from '../utils/tierNames';
 import type { UserUsage, TierRecommendation, TierRecommendationsResponse } from '../types';
 
 interface UsageTableProps {
@@ -57,6 +58,7 @@ export default function UsageTable({ users, loading }: UsageTableProps) {
   const [recommendations, setRecommendations] = useState<Map<string, TierRecommendation>>(new Map());
   const [selectedRecommendation, setSelectedRecommendation] = useState<TierRecommendation | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
+  const [bandFilter, setBandFilter] = useState<SelectProps.Option>({ value: 'all', label: t('usageTable.band.all') });
   const [frequencyFilter, setFrequencyFilter] = useState<SelectProps.Option>({ value: 'all', label: t('users.frequency.filter.all') });
 
   useEffect(() => {
@@ -81,6 +83,14 @@ export default function UsageTable({ users, loading }: UsageTableProps) {
     { value: 'dormant', label: t('users.frequency.dormant') },
   ];
 
+  const bandFilterOptions: SelectProps.Options = [
+    { value: 'all', label: t('usageTable.band.all') },
+    ...(['0-25', '25-50', '50-75', '75-100', '100+'] as const).map((b) => ({
+      value: b,
+      label: t(`planUtilization.bucket.${b}`),
+    })),
+  ];
+
   const textFiltered = filterText
     ? users.filter(
         (u) =>
@@ -90,12 +100,16 @@ export default function UsageTable({ users, loading }: UsageTableProps) {
       )
     : users;
 
-  const filtered = frequencyFilter.value === 'all'
+  const byFrequency = frequencyFilter.value === 'all'
     ? textFiltered
     : textFiltered.filter((u) => {
         const freq = getFrequencyStatus(u.daysSinceLastActive);
         return freq?.status === frequencyFilter.value;
       });
+
+  const filtered = bandFilter.value === 'all'
+    ? byFrequency
+    : byFrequency.filter((u) => u.planBand === bandFilter.value);
 
   const sorted = [...filtered].sort((a, b) => {
     const av = a[sortField];
@@ -147,6 +161,17 @@ export default function UsageTable({ users, loading }: UsageTableProps) {
                 setCurrentPage(1);
               }}
             />
+            <div style={{ minWidth: 200 }}>
+              <Select
+                selectedOption={bandFilter}
+                onChange={({ detail }) => {
+                  setBandFilter(detail.selectedOption);
+                  setCurrentPage(1);
+                }}
+                options={bandFilterOptions}
+                ariaLabel={t('usageTable.band.label')}
+              />
+            </div>
             <div style={{ minWidth: 180 }}>
               <Select
                 selectedOption={frequencyFilter}
@@ -238,9 +263,34 @@ export default function UsageTable({ users, loading }: UsageTableProps) {
         {
           id: 'subscriptionTier',
           header: t('usageTable.header.tier'),
-          cell: (item) => item.subscriptionTier,
+          cell: (item) => (item.subscriptionTier ? tierDisplayName(item.subscriptionTier, t) : '—'),
           sortingField: 'subscriptionTier',
-          width: 120,
+          width: 130,
+        },
+        {
+          id: 'allowance',
+          header: t('usageTable.header.allowance'),
+          // Allowance of the user's individual plan; unknown when the plan has no price set.
+          cell: (item) => (item.allowanceCredits == null ? '—' : formatNumber(item.allowanceCredits)),
+          sortingField: 'allowanceCredits',
+          width: 130,
+        },
+        {
+          id: 'planUse',
+          header: t('usageTable.header.planUse'),
+          cell: (item) =>
+            item.planUtilizationPct == null
+              ? '—'
+              : formatNumber(item.planUtilizationPct / 100, { style: 'percent', maximumFractionDigits: 0 }),
+          sortingField: 'planUtilizationPct',
+          width: 110,
+        },
+        {
+          id: 'planBand',
+          header: t('usageTable.header.band'),
+          cell: (item) => (item.planBand ? t(`planUtilization.bucket.${item.planBand}`) : '—'),
+          sortingField: 'planBand',
+          width: 140,
         },
         {
           id: 'usageLimit',

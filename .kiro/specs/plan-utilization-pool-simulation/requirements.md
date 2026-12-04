@@ -30,10 +30,10 @@ Before enabling credit pooling, an admin needs to know whether people actually c
 
 #### Acceptance Criteria
 
-1. THE Utilization_Handler SHALL accept `month` (`YYYY-MM`) and default to the latest month that has data.
+1. THE Utilization_Handler SHALL accept `month` (`YYYY-MM`) and default to the latest **closed** month that has data (the month in progress is a choice marked "(partial)"; if only a partial month exists it is the default). THE response SHALL return `defaultMonth` and `availableMonths` as `{month, partial}`.
 2. THE Utilization_Handler SHALL accept an optional `startDate`/`endDate` range. WHEN a range spans more than one calendar month THEN THE Utilization_Engine SHALL compute utilization for each calendar month and report the monthly average of credits per user over the months in which the user was active, and the response SHALL state `periodMonths`.
 3. WHEN the selected month is the current, incomplete month THEN THE response SHALL include `partialMonth: true` and the UI SHALL show a notice that utilization is month-to-date. THE system SHALL NOT extrapolate credits to a full month in this view.
-4. THE UI SHALL provide a month selector (Cloudscape `Select`) listing months that have data, newest first.
+4. THE UI SHALL provide a month selector (Cloudscape `Select`) listing months that have data, newest first, formatted "nov/2026" (pt-BR) or "Nov 2026" (en), with "(parcial)"/"(partial)" on the month in progress. WHEN the user picks another month THEN the selector SHALL show it at once and the content SHALL show a loading indicator (dimmed) until the data arrives.
 
 ### Requirement 2: Tier and credit source per user
 
@@ -46,7 +46,7 @@ Before enabling credit pooling, an admin needs to know whether people actually c
 3. WHEN a user's latest tier is `POOLING` THEN THE user SHALL be excluded from Governance_Table rows and buckets and SHALL be counted in `pooledUsers` with their observed `pooledCredits`.
 4. WHEN a user changed tier within the month THEN THE Utilization_Engine SHALL use the tier of the latest day as the Allowance and SHALL set `tierChanged: true` for that user. The UI SHALL flag these users.
 5. WHEN a user is `planAmbiguous` THEN THE user SHALL be counted in `ambiguousUsers`, excluded from buckets and shown in a separate row, never guessed.
-6. WHEN the tier is empty or not present in Pricing_Config THEN THE user SHALL be counted under `unknownTier` with credits shown, and SHALL NOT be assigned an Allowance of zero or any default.
+6. WHEN the tier is empty and the reported `Usage_Limit` is 50 THEN THE user SHALL be treated as a probable Free user and excluded as out of scope (Requirement 11.8). WHEN the tier is empty with another limit, or not present in Pricing_Config THEN THE user SHALL be counted under `unknownTier` with credits shown, and SHALL NOT be assigned an Allowance of zero or any default.
 7. WHEN Pricing_Config is missing THEN THE Utilization_Handler SHALL return `pricingConfigured: false` and the UI SHALL link to the pricing settings.
 8. THE Utilization_Engine SHALL exclude tombstoned users, consistent with the recommendation handler.
 
@@ -63,15 +63,19 @@ Before enabling credit pooling, an admin needs to know whether people actually c
 5. THE Utilization_Handler SHALL return, per bucket and tier, the list of users on demand (`bucket` and `tier` query parameters) with `userId`, `displayName`, `credits`, `utilizationPct`, `tierChanged` and `usageLimit`. WHEN a bucket is requested THEN the list length SHALL equal the bucket count.
 6. A user with zero credits in the month who has a daily item for that month (activity with 0 credits) SHALL fall in bucket `0-25`. A subscriber with no item SHALL be Pending_Activation.
 
-### Requirement 4: Pending activation
+### Requirement 4: Pending activation (no use this month)
 
-**User Story:** As an admin, I want to see subscribers who have not started using the plan, so that I do not mix them with low users.
+**User Story:** As an admin, I want to see subscribers with no use this month apart from low users, and to know how long they have been idle.
 
 #### Acceptance Criteria
 
-1. THE Utilization_Engine SHALL count as Pending_Activation each subscriber of an Individual_Tier (known from earlier months of data, or from the inactive-subscriber scan) with no activity in the selected month.
-2. THE Pending_Activation bucket SHALL appear as its own row in the horizontal chart and SHALL NOT appear in the vertical chart (users active in the month only).
-3. THE UI SHALL state that KCA has no subscription console status; pending is derived from the logs of previous months, and subscribers who never logged any activity cannot be known (see Open Question 1). The UI SHALL never present that count as exact when the source is incomplete.
+1. THE Utilization_Engine SHALL count as Pending_Activation each person whose last known plan is an Individual_Tier, who appeared in an earlier month and has no activity in the selected period. People whose last known plan is `POOLING` or ambiguous are not pending.
+2. THE bucket label SHALL be "Sem uso no mês (assinou antes)" / "No use this month (subscribed before)". It SHALL appear as its own row in the horizontal chart and SHALL NOT appear in the vertical chart.
+3. EACH pending person SHALL carry `lastUseMonth` and `monthsSinceLastUse`; the drill-down SHALL show both.
+4. Pending people SHALL be left out of the pool simulation by default (Requirement 7.4), and unused credits and their value SHALL count active people only.
+5. THE UI SHALL state that KCA cannot read console subscriptions and that people who never used Kiro do not show; it SHALL tell the admin to check the console.
+
+---
 
 ### Requirement 5: Governance table, horizontal chart and vertical chart
 
@@ -80,13 +84,15 @@ Before enabling credit pooling, an admin needs to know whether people actually c
 #### Acceptance Criteria
 
 1. THE Governance_Table SHALL list one row per Individual_Tier with `total` (subscribers of the tier in the month: active plus pending) and `active` (subscribers with activity in the month). `active <= total` SHALL hold for every row.
-2. THE horizontal chart (title "Plan allowance utilization") SHALL have one row per bucket in this order: `75-100+`, `50-75`, `25-50`, up to 25, pending. Each row is stacked by tier with the user count as label and one legend entry per tier. THE buckets `75-100` and `100+` SHALL be shown as separate rows, or merged in the display row `>75%` with a toggle, with the same totals.
+2. THE horizontal chart (title "Plan allowance utilization") SHALL have one row per bucket in this order: `>75% to 100%+` (75-100 and 100+ merged by default), `50-75`, `25-50`, up to 25, pending. A toggle "Show Over 100% apart" splits the merged row and the vertical bands the same way, with the same totals. Each row is stacked by tier, with the user count printed inside each segment and the row total at its end, and one legend entry per tier.
 3. THE chart description SHALL say that each user with activity in the month falls into a single bucket, by accumulated credits divided by the current plan allowance, and that pending comes from tier data of earlier months and not from the logs of the month.
-4. THE vertical chart (title "Active users by utilization band and plan") SHALL have one column per tier, stacked by bucket, with the total active users on top. Pending SHALL be excluded. THE column total SHALL equal the tier's `active` in the Governance_Table.
-5. THE charts SHALL be built with Cloudscape components and the existing chart pattern (see design), SHALL have text alternatives, SHALL NOT rely on color alone (counts as labels, a legend with names) and SHALL support keyboard focus on segments.
-6. WHEN the user selects a bar segment THEN THE UI SHALL open a drill-down table (Cloudscape `Table`) of the users in that tier and bucket, with link to the user detail page.
-7. THE tier set SHALL come from Pricing_Config, including a tier named for "Pro Max" when the admin configures it. THE system SHALL NOT hard-code tier names or the number of tiers; tier order SHALL follow ascending `monthlyPrice`.
-8. THE plan catalogue of Requirement 11 SHALL supply the tiers, so that the customer's four paid tiers (Pro, Pro+, Pro Max, Power) are available without manual setup.
+4. THE vertical chart (title "Active users by utilization band and plan") SHALL have one column per tier, stacked by band, with the count inside each segment and the total active users above the column (not in the axis label). The axis SHALL use whole numbers only. Pending SHALL be excluded. THE column total SHALL equal the tier's `active` in the Governance_Table.
+5. THE charts SHALL be drawn with Cloudscape design tokens (a custom stacked-bar component, because the Cloudscape bar chart cannot print counts inside segments), SHALL have text alternatives (a data table, an accessible name per segment), SHALL NOT rely on color alone and SHALL support keyboard focus on segments (each segment is a button).
+6. WHEN the user clicks a bar segment THEN THE UI SHALL open a drill-down table (Cloudscape `Table`) of the users in that tier and bucket, linking to the user page at its Plan card. A cell or segment with zero people SHALL NOT be clickable; an empty list says "No one in this band." (never "no data for this month"). THE drill-down SHALL show a cheaper plan (`suggestedTier`, monthly saving) when one exists, and a link to Recommendations.
+7. COLORS: each plan SHALL have one fixed color in every chart (Pro blue, Pro+ purple, Pro Max pink, Power wine), and the utilization bands SHALL use a separate sequential palette (light to dark) that shares no color with the plan palette.
+8. THE governance table SHALL show: plan, total, active, pending, allowance (credits/month), average plan use, unused credits (active), unused value in USD, and overage used (credits). Tier order follows ascending `monthlyPrice`.
+9. THE tier set SHALL come from Pricing_Config, including a tier named for "Pro Max" when the admin configures it. THE system SHALL NOT hard-code tier names or the number of tiers.
+10. THE plan catalogue of Requirement 11 SHALL supply the tiers, so that the customer's four paid tiers (Pro, Pro+, Pro Max, Power) are available without manual setup.
 
 ---
 
@@ -97,25 +103,27 @@ Before enabling credit pooling, an admin needs to know whether people actually c
 #### Acceptance Criteria
 
 1. THE response SHALL contain `pooled`: `users`, `pooledCredits` observed in the month.
-2. THE UI SHALL show it as a summary card below the chart, not as a tier column.
+2. THE UI SHALL show it in a "Not counted" card below the charts (pooled, plan not identified, plan has no price set, out of scope), not as a tier column. EACH count above zero SHALL be a link to the list of those people with their credits.
 3. THE pooled credits SHALL NOT be compared with any Allowance in this view.
 
 ### Requirement 7: Pool simulation
 
-**User Story:** As an admin, I want to compare my current cost with a pooled cost for the same observed usage, so that I can decide whether to enable pooling.
+**User Story:** As an admin, I want a clear answer to "does the pool save money, and how much per month", based on several closed months, so that I can decide whether to enable pooling.
 
 #### Acceptance Criteria
 
-1. THE Simulation_Panel SHALL be computed for the same month and the same set of individual-plan users as the utilization view (pooled users and ambiguous users excluded).
-2. THE current cost SHALL be, per user, `monthlyPrice(tier) + overage credits * overagePricePerCredit`, where the overage term applies only when the stored `overageEnabled` is true. WHEN `overageEnabled` is unknown THEN overage SHALL be shown as "unknown" and a range (without and with overage) SHALL be returned; it SHALL NOT be assumed zero.
-3. WHEN a user has an individual `usageLimit` below the consumed credits THEN THE engine SHALL treat credits above the limit as not consumable in the current scenario (capped) and SHALL list the number of such users. WHEN the limit is unknown THEN no cap SHALL be applied and the assumption SHALL be shown.
-4. THE pooled cost SHALL be `seats * seatPrice`, with `seats` = subscribers simulated (default: all individual-plan subscribers, including pending; a toggle SHALL exclude pending).
-5. THE pool capacity SHALL be `seats * creditsPerSeat` (default 500, per the Kiro credit pooling documentation, https://kiro.dev/docs/enterprise/credit-pooling). Add-on pool credits that an organization bought are not in the data and SHALL be shown as "not included", never as zero.
-6. THE pooled consumption SHALL be the sum of observed individual credits of the simulated users. THE panel SHALL show capacity, consumption, `extraCreditsNeeded = max(consumption - capacity, 0)`, `spareCredits = max(capacity - consumption, 0)`, and the pooled overage cost `extraCreditsNeeded * poolOveragePricePerCredit`. THE default `poolOveragePricePerCredit` is 0.04 (the add-on price of the plan table) and SHALL be labelled as an assumption, because the pool overage price is not published in the data.
-7. THE panel SHALL show the delta `pooledCost - currentCost` (negative means saving) and per-tier contribution of credits, with the minimum pool credits per seat at which pooled consumption fits (break-even `creditsPerSeat`).
-8. THE seat price, credits per seat and pool overage price SHALL be configurable in a Cloudscape form following the `PricingSettingsPanel` pattern (validation, save to SSM, defaults prefilled). THE simulation page SHALL also accept temporary what-if overrides that are not saved.
-9. THE panel SHALL show an assumptions list: observed usage is not changed by pooling, individual limits, overage flag status, add-on credits unknown, partial month, pending seats included or not, and that prices come from configuration and not from billing.
-10. THE simulation SHALL NOT claim a forecast. It is an observed-usage comparison for a closed month; for a partial month it SHALL show the notice of Requirement 1.3 and compare month-to-date credits with the full-month seat price only after an explicit notice.
+1. THE simulation SHALL use the same individual-plan people as the utilization view (pooled, ambiguous, unknown-plan and out-of-scope people excluded).
+2. SAME CONSUMPTION BASE: both sides SHALL use the same observed credits. Current cost per person: `monthlyPrice + max(credits - allowance, 0) * overagePricePerCredit` (the use happened, so the extra credits were paid). Pooled cost: `seats * seatPrice + max(consumed - seats * creditsPerSeat, 0) * poolAddOnPricePerCredit`. The individual `Usage_Limit` and the `Overage_Enabled` flag SHALL NOT change the consumption of either side. THE panel SHALL print this rule.
+3. VERDICT: THE panel SHALL open with a card reading "O pool economiza US$ X/mês" / "Pool saves $X/month", or "O pool custa US$ X a mais/mês" / "Pool costs $X more/month", or "costs the same", computed from the average of the last N closed months up to the selected month (N = 1, 3, 6 or 12; default 3). A month in progress SHALL be shown but not averaged (unless every month is in progress, which SHALL be stated). THE card SHALL state the basis: number of months, average current cost and average pool cost.
+4. PENDING: people with no use in the month SHALL NOT be counted as seats by default. A toggle "Count people with no use as seats (+$20 each)" adds them (seat price on the pool side, plan price on the current side). THE panel SHALL show their share of the result: how many are left out (or counted) and how much they would add to current cost and pool cost.
+5. THE panel SHALL show a per-month chart of current cost against pool cost for the months considered.
+6. THE panel SHALL show for the selected month: current cost split into plans and extra credits; pool cost split into seats and add-on credits; use against pool capacity (extra credits needed or spare); average use per seat as "X of 500 (Y%)"; and a per-plan table (seats, credits used, average use per seat, current cost).
+7. POOL ADD-ON CREDITS: the pool has no overage; when the pool runs short the company buys add-on credits (separate purchase, valid 12 months). THE label SHALL be "Pool add-on credit (USD/credit)", the default 0.04 SHALL be shown as an assumption, and the assumptions list SHALL say so. Add-on credits already bought are not in the data and are not included.
+8. THE seat price, credits per seat and pool add-on price SHALL be configurable in Settings (key `poolAddOnPricePerCredit`; a saved old `poolOveragePricePerCredit` is read as the add-on price) and as what-if values on the page that are not saved ("Simulate with these values").
+9. THE panel SHALL show an assumptions list: observed usage is not changed by pooling, add-on credit pricing, prices from configuration and not billing, and how many people went above their allowance (their extra credits are charged in the current cost).
+10. THE simulation SHALL NOT claim a forecast. For a month in progress it SHALL warn that credits are month-to-date while the seat price is for a full month.
+
+---
 
 ### Requirement 8: Data sources and performance
 
@@ -166,6 +174,21 @@ Before enabling credit pooling, an admin needs to know whether people actually c
 8. Kiro Free is out of scope for KCA. WHEN a CSV row carries the Free tier (`FREE`, matched after `normalize_tier_code`) THEN THE Utilization_Engine SHALL exclude that user from every count, chart, table and simulation of this feature, and SHALL NOT show Free as a plan or add it to `unknownTier`. THE response SHALL expose `excludedOutOfScope` (user count only) so totals can be reconciled with `/api/usage`.
 9. THE free trial of Pro (500 trial credits, 12 months) SHALL NOT be modelled (Open Question 2a).
 
+### Requirement 12: Plan facts per person
+
+**User Story:** As an admin, I want to see each person's plan and how much of it they use where I already look at people.
+
+#### Acceptance Criteria
+
+1. THE Users tab SHALL show the plan by its display name (never the raw code, also for `POOLING`), the allowance, the share of plan used and the band, and SHALL filter by band. `/api/usage` SHALL return `planCode`, `allowanceCredits`, `planUtilizationPct` and `planBand` per user (null when the plan, its price or the data is unknown, and for pooled or unclear users). For a window of more than about a month the allowance is scaled by whole months (shortcut: a window under 45 days counts as one month).
+2. THE user page SHALL show a Plan card (allowance, credits used in the latest month, share-of-plan bar, overage, last 6 months) and the page header SHALL show the plan display name. The card is read from `GET /api/usage/plan-utilization?userId=` and is hidden when the caller cannot read it (admin only).
+3. THE drill-down SHALL link a person's name to the user page at `#plan`.
+
+### Requirement 13: Copy and labels
+
+1. THE texts of the governance table, charts, not-counted card, notes, simulation and settings SHALL follow the review text table (plain words; "Allowance (credits/month)", "Overage used (credits)", "Plan not identified", "Plan has no price set", "Not counted"; month labels; one name per concept). THE EN and pt-BR band labels SHALL use the same format (">25–50%" / ">25% a 50%").
+2. THE Plan Pricing settings SHALL say the prices feed Recommendations and Plan governance, name each card by the plan ("Kiro Pro (PRO)"), and the panel title SHALL be "Plan pricing" in English.
+
 ---
 
 ## Open Questions (with defaults)
@@ -174,5 +197,5 @@ Before enabling credit pooling, an admin needs to know whether people actually c
 2. **CSV tier codes.** The ETL normalizer comment lists `PRO`, `PRO_PLUS`, `PRO_MAX`, `POWER`, `POOLING`. Default: match tier names case-insensitively against Pricing_Config; an unseen code goes to `unknownTier` (Requirement 2.6), never to a plan. Confirm the codes with a real CSV.
 2a. **Free trial.** The plan page shows 500 trial credits for 12 months on the first upgrade to Pro. Default: out of scope. The CSV is not known to expose trial credits, so a trial user's allowance would be unknown. Such users are not detected; the assumption is listed in the UI (Requirement 7.9).
 3. **Multi-month range.** Default: month-by-month average of per-user credits (Requirement 1.2). Option: only single month in the first release.
-4. **Pool overage price.** Default 0.04/credit (add-on price), shown as an assumption and configurable.
+4. **Pool add-on credit price.** Default 0.04/credit (the individual add-on price), shown as an assumption and configurable. Add-on credits are bought once and last 12 months; the simulation prices the credits above capacity month by month.
 5. **Seats for the simulation.** Default: all individual subscribers including pending; toggle to active only.
