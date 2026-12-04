@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+### Fix — ReconcileUsers and inactive subscribers
+
+- **Unnamed users** — `ReconcileUsers` also scans the analytics table, so users who left Identity Center before their name was resolved are tombstoned.
+- **Guard** — it never tombstones a user active in the last 90 days or an id that is not in Identity Center format.
+- **Inactive subscribers** — people idle for more than 90 days are hidden from the Recommendations list.
+
 ### Fix — plan governance review
 
 - **Simulation** — both sides use the same credits (extra credits are charged in the current cost); verdict card "Pool saves/costs $X/month" over the last 3 closed months with a month chart; people with no use are excluded by default and their share is shown; pool overage renamed to pool add-on credits (setting key `poolAddOnPricePerCredit`, the old key is still read).

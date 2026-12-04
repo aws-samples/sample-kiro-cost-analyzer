@@ -75,7 +75,7 @@ The Standard Map runs with `MaxConcurrency=50`. Errors are tagged `"Classificati
 
 ### Reconcile phase (terminal step)
 
-After the categorization pass, the state machine invokes the **ReconcileUsers** Lambda. It paginates `identitystore:ListUsers`, scans the `UserNamesTable`, and updates each row's `status` / `tombstonedAt` / `lastSeenInIdc` based on whether the user still exists in IDC. The step is wrapped in `Catch: ["States.ALL"]` so reconcile failures cannot fail the pipeline. See `.kiro/specs/user-tombstoning/` for the full design and the four correctness properties (idempotence, no false tombstones on errors, history preservation, restore symmetry).
+After the categorization pass, the state machine invokes the **ReconcileUsers** Lambda. It paginates `identitystore:ListUsers`, scans the `UserNamesTable`, and updates each row's `status` / `tombstonedAt` / `lastSeenInIdc` based on whether the user still exists in IDC. It also scans the analytics table (`ACTIVITY_SUMMARY` rows) so that users who left IDC before their name was ever resolved get a names row and are tombstoned like any other. It never tombstones a user whose last activity was within the last 90 days, or whose id is not in Identity Center format (for example `crew-...` ids), because their absence from `ListUsers` proves nothing. If the analytics scan fails, the run skips those extra users and continues. The step is wrapped in `Catch: ["States.ALL"]` so reconcile failures cannot fail the pipeline. See `.kiro/specs/user-tombstoning/` for the full design and the four correctness properties (idempotence, no false tombstones on errors, history preservation, restore symmetry).
 
 ### Sequence diagram — happy path
 
