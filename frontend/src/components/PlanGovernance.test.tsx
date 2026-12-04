@@ -286,7 +286,7 @@ describe('Not counted card and drill-down', () => {
       users: [{ userId: 'u1', displayName: 'Ana', credits: 70, utilizationPct: 0.7, usageLimit: null, suggestedTier: 'PRO', monthlySaving: 180 }],
     });
     renderUi(<BucketDrilldownTable month="2026-11" target={{ kind: 'bucket', tier: 'POWER', bucket: '0-25' }} onDismiss={() => {}} />);
-    expect(await screen.findByText('Kiro Pro (saves $180.00/month)')).toBeInTheDocument();
+    expect(await screen.findByText('Kiro Pro (would have saved $180.00 this month)')).toBeInTheDocument();
     expect(screen.getByText('See Recommendations')).toBeInTheDocument();
   });
 });
@@ -372,4 +372,45 @@ describe('PricingSettingsPanel', () => {
 describe('normalizeTierCode', () => {
   it.each([['Pro Max', 'PRO_MAX'], ['PRO-MAX', 'PRO_MAX'], ['pro+', 'PRO_PLUS'], [' power ', 'POWER']])(
     '%s -> %s', (raw, code) => expect(normalizeTierCode(raw)).toBe(code));
+});
+
+describe('Demo polish', () => {
+  const drillUser = { userId: 'u1', displayName: 'Ana', credits: 741.857, utilizationPct: 7.4, usageLimit: 10000, suggestedTier: 'PRO', monthlySaving: 180 };
+  const drill = () => {
+    getMock.mockResolvedValue({ month: '2026-11', tier: 'POWER', bucket: '0-25', users: [drillUser] });
+    renderUi(<BucketDrilldownTable month="2026-11" target={{ kind: 'bucket', tier: 'POWER', bucket: '0-25' }} onDismiss={() => {}} />);
+  };
+
+  it('shows drill credits with at most 2 decimals (en)', async () => {
+    drill();
+    expect(await screen.findByText('741.86')).toBeInTheDocument();
+    expect(screen.queryByText('741.857')).not.toBeInTheDocument();
+  });
+
+  it('shows drill credits with 2 decimals, and the suggestion note, in pt-BR', async () => {
+    await i18n.changeLanguage('pt-BR');
+    drill();
+    expect(await screen.findByText('741,86')).toBeInTheDocument();
+    expect(screen.getByText(/teria economizado US\$\s180,00 neste mês/)).toBeInTheDocument();
+    expect(screen.getByText(/Recomendações projeta os últimos 30 dias/)).toBeInTheDocument();
+  });
+
+  it('explains in en that the suggestion is for the month already used', async () => {
+    drill();
+    expect(await screen.findByText(/Recommendations projects the last 30 days/)).toBeInTheDocument();
+  });
+
+  it('writes the pool rule amounts with the locale separators in pt-BR', async () => {
+    await i18n.changeLanguage('pt-BR');
+    renderUi(<PlanGovernanceTab />);
+    const box = await screen.findByText(/Os mesmos créditos nos dois lados/);
+    expect(box.textContent).toContain('US$\u00a00,04');
+    expect(box.textContent).toContain('US$\u00a020,00');
+    expect(box.textContent).not.toMatch(/\d\.\d\d/);
+  });
+
+  it('labels the user plan "Plano" in pt-BR and "Plan" in en', () => {
+    expect(i18n.t('userDetail.header.tier', { tier: 'X' })).toBe('Plan: X');
+    return i18n.changeLanguage('pt-BR').then(() => expect(i18n.t('userDetail.header.tier', { tier: 'X' })).toBe('Plano: X'));
+  });
 });
