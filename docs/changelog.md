@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v3.11.1 — Security scan fixes and demo polish (2026-12-06)
+
 ### Security — Content Security Review scan fixes
 
 - **IAM** — `AgentCoreRuntimeBasePolicy` no longer grants `logs:CreateLogStream`/`logs:PutLogEvents` on every log group; writes are scoped to `/aws/bedrock-agentcore/runtimes/*`, and only `logs:DescribeLogGroups` keeps `log-group:*`.
