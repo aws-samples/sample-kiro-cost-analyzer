@@ -27,7 +27,7 @@ from shared.structured_logger import StructuredLogger
 
 logger = StructuredLogger("git-repo-handler")
 
-_SSM_TOKEN_PATH_PREFIX = "/kiro-cost-analyzer/git-tokens"  # noqa: S105 — SSM path prefix, not a secret
+_SSM_TOKEN_PATH_PREFIX = "/kiro-cost-analyzer/git-tokens"  # noqa: S105 — SSM path prefix, not a secret  # nosec B105
 _URL_PATTERN = re.compile(r"^https?://[^\s/$.?#].[^\s]*$", re.IGNORECASE)
 
 

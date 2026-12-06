@@ -4,13 +4,13 @@ import pytest
 
 from etl.path_resolver import resolve_path_metadata
 
-PREFIX = "activities/AWSLogs/673826570926/KiroLogs/"
+PREFIX = "activities/AWSLogs/111122223333/KiroLogs/"
 
 
 class TestLegacyPath:
     def test_legacy_path_returns_none(self):
         """Legacy by_user_analytic paths are no longer supported and return None."""
-        key = f"{PREFIX}by_user_analytic/us-east-1/2026/01/28/00/673826570926_by_user_analytic_202601280000_report.csv"
+        key = f"{PREFIX}by_user_analytic/us-east-1/2026/01/28/00/111122223333_by_user_analytic_202601280000_report.csv"
         result = resolve_path_metadata(key, PREFIX)
 
         assert result is None
@@ -24,7 +24,7 @@ class TestLegacyPath:
 
 class TestNewPath:
     def test_extracts_metadata_from_new_path_kiro_ide(self):
-        key = f"{PREFIX}user_report/us-east-1/2026/04/02/00/KIRO_IDE_673826570926_user_report_202604020000.csv"
+        key = f"{PREFIX}user_report/us-east-1/2026/04/02/00/KIRO_IDE_111122223333_user_report_202604020000.csv"
         result = resolve_path_metadata(key, PREFIX)
 
         assert result is not None
@@ -33,7 +33,7 @@ class TestNewPath:
         assert result["year"] == "2026"
         assert result["month"] == "04"
         assert result["day"] == "02"
-        assert result["account_id"] == "673826570926"
+        assert result["account_id"] == "111122223333"
         assert result["client_type"] == "KIRO_IDE"
 
     def test_extracts_metadata_from_new_path_kiro_cli(self):

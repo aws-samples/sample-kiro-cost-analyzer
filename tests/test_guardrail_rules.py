@@ -20,7 +20,7 @@ from etl.prompt_categorizer import PromptCategorizer, extract_guardrail_rules
 from shared.analytics_writer import AnalyticsWriter
 from shared.categories import CATEGORY_BLOCKED, guardrail_rules_of
 
-SECRET = "SECRET-PROMPT-TEXT-4711"
+SECRET = "SECRET-PROMPT-TEXT-4711"  # test fixture, not a real secret  # nosec B105
 TABLE = "GuardrailTable"
 
 

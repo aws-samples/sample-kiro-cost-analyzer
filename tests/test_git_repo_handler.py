@@ -304,7 +304,7 @@ class TestUpdateRepoPartiality:
     ):
         repo_id = _create_seed_repo(aws_env, valid_body, claims)
         ssm_path = f"/kiro-cost-analyzer/git-tokens/{repo_id}"
-        new_token = "ghp_rotated_token_value_2"
+        new_token = "ghp_rotated_token_value_2"  # test fixture, not a real secret  # nosec B105
 
         result = handle_update_repo(
             repo_id,
@@ -330,7 +330,7 @@ class TestUpdateRepoSecretHygiene:
         self, aws_env, valid_body, claims
     ):
         repo_id = _create_seed_repo(aws_env, valid_body, claims)
-        new_token = "ghp_secret_rotation_value"
+        new_token = "ghp_secret_rotation_value"  # test fixture, not a real secret  # nosec B105
 
         result = handle_update_repo(
             repo_id,

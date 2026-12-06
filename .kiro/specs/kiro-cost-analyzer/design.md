@@ -97,12 +97,12 @@ activities/AWSLogs/{accountId}/KiroLogs/
 
 **Formato Legado** (`by_user_analytic/`):
 - Path: `by_user_analytic/{region}/{year}/{month}/{day}/00/{accountId}_by_user_analytic_{timestamp}_report.csv`
-- Exemplo: `by_user_analytic/us-east-1/2026/01/28/00/673826570926_by_user_analytic_202601280000_report.csv`
+- Exemplo: `by_user_analytic/us-east-1/2026/01/28/00/111122223333_by_user_analytic_202601280000_report.csv`
 - Nome do arquivo NÃO inclui client type
 
 **Formato Novo** (`user_report/`):
 - Path: `user_report/{region}/{year}/{month}/{day}/00/{clientType}_{accountId}_user_report_{timestamp}.csv`
-- Exemplo: `user_report/us-east-1/2026/04/02/00/KIRO_IDE_673826570926_user_report_202604020000.csv`
+- Exemplo: `user_report/us-east-1/2026/04/02/00/KIRO_IDE_111122223333_user_report_202604020000.csv`
 - Nome do arquivo INCLUI o client type (KIRO_IDE, KIRO_CLI, etc.)
 - Pode haver múltiplos arquivos por dia (um por client type)
 
@@ -201,7 +201,7 @@ O módulo `s3_reader.py` navega a estrutura real do bucket usando o prefixo conf
 
 ```python
 # Prefixo base configurado via Parameter Store
-# Ex: "activities/AWSLogs/673826570926/KiroLogs/"
+# Ex: "activities/AWSLogs/111122223333/KiroLogs/"
 source_prefix = config.get_source_prefix()
 
 # Dois sub-caminhos a percorrer
@@ -385,7 +385,7 @@ Response:
   },
   "users": [
     {
-      "userId": "53ecfaaa-80a1-7073-9432-e0d2acdbd172",
+      "userId": "a1b2c3d4-5678-90ab-cdef-111122223333",
       "subscriptionTier": "PRO_PLUS",
       "totalCredits": 125.50,
       "overageCredits": 12.30,
@@ -522,7 +522,7 @@ Query Parameters: mesmos de `/api/usage` + `format` (`csv` ou `json`)
 Response CSV:
 ```
 UserId,SubscriptionTier,TotalCredits,OverageCredits,TotalMessages,TotalConversations,AverageDailyCredits
-53ecfaaa-...,PRO_PLUS,125.50,12.30,450,28,4.18
+a1b2c3d4-...,PRO_PLUS,125.50,12.30,450,28,4.18
 ```
 
 Response JSON: mesmo formato do campo `users` de `/api/usage`
@@ -533,7 +533,7 @@ Request Body:
 ```json
 {
   "bucketName": "my-kiro-reports-bucket",
-  "sourcePrefix": "activities/AWSLogs/673826570926/KiroLogs/"
+  "sourcePrefix": "activities/AWSLogs/111122223333/KiroLogs/"
 }
 ```
 
@@ -541,7 +541,7 @@ Response:
 ```json
 {
   "bucketName": "my-kiro-reports-bucket",
-  "sourcePrefix": "activities/AWSLogs/673826570926/KiroLogs/",
+  "sourcePrefix": "activities/AWSLogs/111122223333/KiroLogs/",
   "status": "valid",
   "message": "Bucket acessível e configuração salva com sucesso"
 }
@@ -707,7 +707,7 @@ Parameters:
     Description: Nome do bucket S3 com os CSVs do Kiro
   SourcePrefix:
     Type: String
-    Description: Prefixo base até KiroLogs/ (ex: activities/AWSLogs/673826570926/KiroLogs/)
+    Description: Prefixo base até KiroLogs/ (ex: activities/AWSLogs/111122223333/KiroLogs/)
     Default: ""
   AdminEmail:
     Type: String
@@ -824,10 +824,10 @@ sequenceDiagram
 | Nome do Parâmetro | Tipo | Descrição |
 |-------------------|------|-----------|
 | `/kiro-cost-analyzer/bucket-name` | String | Nome do bucket S3 de origem |
-| `/kiro-cost-analyzer/source-prefix` | String | Prefixo base até KiroLogs/ (ex: `activities/AWSLogs/673826570926/KiroLogs/`) |
+| `/kiro-cost-analyzer/source-prefix` | String | Prefixo base até KiroLogs/ (ex: `activities/AWSLogs/111122223333/KiroLogs/`) |
 | `/kiro-cost-analyzer/etl-status` | String | JSON com status da última execução ETL |
 
-**Nota sobre `source-prefix`**: O ETL precisa saber o caminho completo até `KiroLogs/` para navegar os sub-caminhos `by_user_analytic/` e `user_report/`. Este prefixo inclui o accountId e é configurável via Parameter Store (ou via parâmetro do template SAM no deploy inicial). Exemplo: `activities/AWSLogs/673826570926/KiroLogs/`.
+**Nota sobre `source-prefix`**: O ETL precisa saber o caminho completo até `KiroLogs/` para navegar os sub-caminhos `by_user_analytic/` e `user_report/`. Este prefixo inclui o accountId e é configurável via Parameter Store (ou via parâmetro do template SAM no deploy inicial). Exemplo: `activities/AWSLogs/111122223333/KiroLogs/`.
 
 Formato do `etl-status`:
 ```json

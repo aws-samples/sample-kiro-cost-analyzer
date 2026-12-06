@@ -58,7 +58,7 @@ _PROMPT_DETAIL_PATTERN = re.compile(r"^/api/prompts/([^/]+)$")
 # Git endpoint patterns
 _GIT_REPO_SYNC_PATTERN = re.compile(r"^/api/git/repos/([^/]+)/sync$")
 _GIT_REPO_VALIDATE_TOKEN_PATTERN = re.compile(r"^/api/git/repos/([^/]+)/validate-token$")
-_GIT_REPO_VALIDATE_TOKEN_PATH = "/api/git/repos/validate-token"
+_GIT_REPO_VALIDATE_TOKEN_PATH = "/api/git/repos/validate-token"  # API route, not a secret  # nosec B105
 _GIT_REPO_DETAIL_PATTERN = re.compile(r"^/api/git/repos/([^/]+)$")
 _GIT_MAPPING_DELETE_PATTERN = re.compile(r"^/api/git/mappings/([^/]+)/([^/]+)$")
 _GIT_MAPPING_USER_PATTERN = re.compile(r"^/api/git/mappings/([^/]+)$")

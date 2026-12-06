@@ -515,7 +515,7 @@ class TestHandleListPrompts:
     def test_does_not_log_prompt_content(self, capsys):
         from backend.handlers.prompts_handler import handle_list_prompts
 
-        secret_content = "THIS_IS_SECRET_PROMPT_CONTENT_THAT_MUST_NOT_APPEAR_IN_LOGS"
+        secret_content = "THIS_IS_SECRET_PROMPT_CONTENT_THAT_MUST_NOT_APPEAR_IN_LOGS"  # test fixture, not a real secret  # nosec B105
 
         mock_repo_result = {
             "items": [
@@ -929,8 +929,8 @@ class TestHandleGetPromptDetail:
     def test_does_not_log_prompt_content_on_success(self, capsys):
         from backend.handlers.prompts_handler import handle_get_prompt_detail
 
-        secret_prompt = "THIS_SECRET_PROMPT_MUST_NOT_APPEAR_IN_LOGS"
-        secret_response = "THIS_SECRET_RESPONSE_MUST_NOT_APPEAR_IN_LOGS"
+        secret_prompt = "THIS_SECRET_PROMPT_MUST_NOT_APPEAR_IN_LOGS"  # test fixture, not a real secret  # nosec B105
+        secret_response = "THIS_SECRET_RESPONSE_MUST_NOT_APPEAR_IN_LOGS"  # test fixture, not a real secret  # nosec B105
 
         mock_item = {
             "requestId": "req-secret",
@@ -1072,8 +1072,8 @@ class TestLogSafetyVerification:
         from backend.handlers.prompts_handler import handle_list_prompts
 
         # Use distinctive content that would be easy to detect in logs
-        secret_prompt = "ULTRA_SECRET_PROMPT_CONTENT_XYZ_12345"
-        secret_response = "ULTRA_SECRET_RESPONSE_CONTENT_ABC_67890"
+        secret_prompt = "ULTRA_SECRET_PROMPT_CONTENT_XYZ_12345"  # test fixture, not a real secret  # nosec B105
+        secret_response = "ULTRA_SECRET_RESPONSE_CONTENT_ABC_67890"  # test fixture, not a real secret  # nosec B105
 
         mock_repo_result = {
             "items": [
@@ -1131,8 +1131,8 @@ class TestLogSafetyVerification:
         """
         from backend.handlers.prompts_handler import handle_get_prompt_detail
 
-        secret_prompt = "DETAIL_SECRET_PROMPT_NEVER_IN_LOGS_999"
-        secret_response = "DETAIL_SECRET_RESPONSE_NEVER_IN_LOGS_888"
+        secret_prompt = "DETAIL_SECRET_PROMPT_NEVER_IN_LOGS_999"  # test fixture, not a real secret  # nosec B105
+        secret_response = "DETAIL_SECRET_RESPONSE_NEVER_IN_LOGS_888"  # test fixture, not a real secret  # nosec B105
 
         mock_item = {
             "requestId": "req-detail-verify",

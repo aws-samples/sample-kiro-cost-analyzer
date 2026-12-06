@@ -22,7 +22,14 @@ ADMIN_GROUP_NAME = "Admins"
 
 def lambda_handler(event, context):
     """Entry point for CloudFormation Custom Resource."""
-    logger.info("Received event: %s", json.dumps(event))
+    # Log only non-sensitive metadata: the full event carries the admin
+    # email (ResourceProperties) and the pre-signed ResponseURL.
+    logger.info(
+        "Received %s for %s (RequestId=%s)",
+        event.get("RequestType"),
+        event.get("LogicalResourceId"),
+        event.get("RequestId"),
+    )
 
     request_type = event["RequestType"]
     properties = event["ResourceProperties"]
@@ -47,8 +54,14 @@ def lambda_handler(event, context):
             _send_response(event, context, "FAILED", {"Message": f"Unknown RequestType: {request_type}"})
 
     except Exception as e:
-        logger.error("Error handling %s: %s", request_type, str(e))
+        logger.error("Error handling %s: %s", request_type, type(e).__name__)
         _send_response(event, context, "FAILED", {"Message": str(e)})
+
+
+def _mask_email(email: str) -> str:
+    """Return only the domain part of an email address for logging."""
+    _, _, domain = email.rpartition("@")
+    return f"***@{domain}" if domain else "***"
 
 
 def _ensure_admin_group(user_pool_id: str) -> None:
@@ -76,9 +89,9 @@ def _create_admin_user(user_pool_id: str, email: str) -> None:
             ],
             DesiredDeliveryMediums=["EMAIL"],
         )
-        logger.info("Created admin user '%s'", email)
+        logger.info("Created admin user (%s)", _mask_email(email))
     except cognito.exceptions.UsernameExistsException:
-        logger.info("Admin user '%s' already exists", email)
+        logger.info("Admin user (%s) already exists", _mask_email(email))
 
 
 def _add_user_to_group(user_pool_id: str, email: str) -> None:
@@ -88,7 +101,7 @@ def _add_user_to_group(user_pool_id: str, email: str) -> None:
         Username=email,
         GroupName=ADMIN_GROUP_NAME,
     )
-    logger.info("Added user '%s' to group '%s'", email, ADMIN_GROUP_NAME)
+    logger.info("Added user (%s) to group '%s'", _mask_email(email), ADMIN_GROUP_NAME)
 
 
 def _send_response(event, context, status, data):
@@ -111,7 +124,7 @@ def _send_response(event, context, status, data):
         "Data": data,
     })
 
-    logger.info("Sending response: %s", response_body)
+    logger.info("Sending %s response for %s", status, event["LogicalResourceId"])
 
     req = urllib.request.Request(
         url=response_url,
@@ -119,4 +132,4 @@ def _send_response(event, context, status, data):
         headers={"Content-Type": ""},
         method="PUT",
     )
-    urllib.request.urlopen(req)  # noqa: S310 — URL scheme validated above
+    urllib.request.urlopen(req)  # noqa: S310 — URL scheme validated above  # nosec B310

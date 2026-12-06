@@ -7,7 +7,7 @@ import pytest
 from etl.prompt_s3_reader import PROMPT_SUBPATH, list_prompt_files, read_prompt_file
 
 BUCKET = "my-source-bucket"
-PREFIX = "prompts/AWSLogs/673826570926/KiroLogs/"
+PREFIX = "prompts/AWSLogs/111122223333/KiroLogs/"
 
 
 class TestListPromptFiles:

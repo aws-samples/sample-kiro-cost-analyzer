@@ -22,7 +22,7 @@ Parameters:
   IdentityStoreId:
     Type: String
     Default: ""
-    Description: "AWS IAM Identity Center Identity Store ID (e.g., d-94671e1709)"
+    Description: "AWS IAM Identity Center Identity Store ID (e.g., d-1234567890)"
   SourceBucketRoleArn:
     Type: String
     Default: ""
@@ -226,7 +226,6 @@ Resources:
           - S3_BUCKET_LOGGING_ENABLED  # Terminal logging sink — cannot log to itself without circular dependency
           - S3_BUCKET_DEFAULT_LOCK_ENABLED  # Object Lock prevents lifecycle rotation; org CloudTrail provides tamper-proof records
           - S3_BUCKET_NO_PUBLIC_RW_ACL  # False positive — BucketOwnerPreferred required for log delivery; all PublicAccessBlock settings enabled
-          - S3_BUCKET_SSL_REQUESTS_ONLY  # TLS enforced via separate S3AccessLogsBucketPolicy resource (DenyInsecureTransport); guard cannot correlate cross-resource policies
       checkov:
         skip:
           - id: "CKV_AWS_18"
@@ -270,7 +269,7 @@ Resources:
               - !Sub "arn:aws:s3:::${S3AccessLogsBucket}/*"
             Condition:
               Bool:
-                aws:SecureTransport: "false"
+                aws:SecureTransport: false
           - Sid: AllowS3LogDelivery
             Effect: Allow
             Principal:
@@ -291,7 +290,6 @@ Resources:
         SuppressedRules:
           - S3_BUCKET_DEFAULT_LOCK_ENABLED  # Object Lock prevents lifecycle rotation; org CloudTrail provides tamper-proof records
           - S3_BUCKET_NO_PUBLIC_RW_ACL  # False positive — BucketOwnerPreferred required for log delivery; all PublicAccessBlock settings enabled
-          - S3_BUCKET_SSL_REQUESTS_ONLY  # TLS enforced via separate LoggingBucketPolicy resource (DenyInsecureTransport); guard cannot correlate cross-resource policies
     Properties:
       BucketName: !Sub "${AWS::StackName}-logs-${AWS::AccountId}"
       ObjectLockEnabled: false
@@ -334,7 +332,7 @@ Resources:
               - !Sub "arn:aws:s3:::${LoggingBucket}/*"
             Condition:
               Bool:
-                aws:SecureTransport: "false"
+                aws:SecureTransport: false
           - Sid: AllowS3LogDelivery
             Effect: Allow
             Principal:
@@ -353,7 +351,6 @@ Resources:
         SuppressedRules:
           - S3_BUCKET_DEFAULT_LOCK_ENABLED  # Object Lock prevents lifecycle rotation; org CloudTrail provides tamper-proof records
           - S3_BUCKET_NO_PUBLIC_RW_ACL  # False positive — BucketOwnerPreferred required for log delivery; all PublicAccessBlock settings enabled
-          - S3_BUCKET_SSL_REQUESTS_ONLY  # TLS enforced via separate DataBucketLoggingPolicy resource (DenyInsecureTransport); guard cannot correlate cross-resource policies
     Properties:
       BucketName: !Sub "${AWS::StackName}-data-${AWS::AccountId}"
       ObjectLockEnabled: false
@@ -383,7 +380,6 @@ Resources:
         SuppressedRules:
           - S3_BUCKET_DEFAULT_LOCK_ENABLED  # Object Lock prevents lifecycle rotation; org CloudTrail provides tamper-proof records
           - S3_BUCKET_NO_PUBLIC_RW_ACL  # False positive — BucketOwnerPreferred required for log delivery; all PublicAccessBlock settings enabled
-          - S3_BUCKET_SSL_REQUESTS_ONLY  # TLS enforced via separate WebsiteBucketPolicy resource (DenyInsecureTransport); guard cannot correlate cross-resource policies
     Properties:
       BucketName: !Sub "${AWS::StackName}-website-${AWS::AccountId}"
       ObjectLockEnabled: false
@@ -507,7 +503,7 @@ Resources:
               - !Sub "arn:aws:s3:::${WebsiteBucket}/*"
             Condition:
               Bool:
-                aws:SecureTransport: "false"
+                aws:SecureTransport: false
           - Sid: AllowCloudFrontServicePrincipalReadOnly
             Effect: Allow
             Principal:
@@ -534,7 +530,7 @@ Resources:
               - !Sub "arn:aws:s3:::${DataBucket}/*"
             Condition:
               Bool:
-                aws:SecureTransport: "false"
+                aws:SecureTransport: false
           - Sid: AllowCloudFrontLogging
             Effect: Allow
             Principal:
@@ -2189,17 +2185,28 @@ Resources:
       PolicyDocument:
         Version: "2012-10-17"
         Statement:
-          - Sid: CloudWatchLogs
+          - Sid: CloudWatchLogsRuntimeGroups
             Effect: Allow
             Action:
               - logs:CreateLogGroup
               - logs:DescribeLogStreams
-              - logs:DescribeLogGroups
+            Resource:
+              - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/*"
+          - Sid: CloudWatchLogsRuntimeStreams
+            Effect: Allow
+            Action:
               - logs:CreateLogStream
               - logs:PutLogEvents
             Resource:
-              - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/*"
               - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/*:log-stream:*"
+          # DescribeLogGroups is a list action evaluated against log-group:*
+          # (read-only metadata). Write actions above stay scoped to the
+          # AgentCore runtime prefix.
+          - Sid: CloudWatchLogsDescribeGroups
+            Effect: Allow
+            Action:
+              - logs:DescribeLogGroups
+            Resource:
               - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:*"
           - Sid: XRayTracing
             Effect: Allow

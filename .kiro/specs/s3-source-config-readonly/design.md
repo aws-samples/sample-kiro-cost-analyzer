@@ -254,7 +254,7 @@ Only the `Default: ""` line is removed from each; `Type`, `Description`, and eve
 `default.deploy.parameters.parameter_overrides` already includes explicit, non-empty `SourceBucketName`, `SourcePrefix`, and `PromptsPrefix` entries:
 
 ```
-parameter_overrides = "SourceBucketName=\"s3-logs-kiro-vinibat-serpro\" SourcePrefix=\"activities/AWSLogs/673826570926/KiroLogs/\" PromptsPrefix=\"prompts/AWSLogs/673826570926/KiroLogs/\" ..."
+parameter_overrides = "SourceBucketName=\"s3-logs-kiro-vinibat-serpro\" SourcePrefix=\"activities/AWSLogs/111122223333/KiroLogs/\" PromptsPrefix=\"prompts/AWSLogs/111122223333/KiroLogs/\" ..."
 ```
 
 Requirement 9.5 only requires this to *remain* the case after the `Default` removal — since these values are already explicitly present, no edit to `samconfig.toml` is needed. This is confirmed, not modified.

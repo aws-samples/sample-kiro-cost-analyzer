@@ -31,7 +31,7 @@ def worker_event():
         "endDate": "2026-05-05",
         "gitUsername": "octocat",
         "repos": [{"owner": "org", "repo": "repo1"}],
-        "token": "ghp_test_token",
+        "token": "ghp_test_token",  # test fixture, not a real secret  # nosec B105
     }
 
 

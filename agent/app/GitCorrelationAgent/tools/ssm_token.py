@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 REPO_ID_PATTERN = re.compile(r"^[0-9a-f]{8}$")
 
-SSM_TOKEN_PATH_PREFIX = "/kiro-cost-analyzer/git-tokens"  # noqa: S105 — SSM path prefix, not a secret
+SSM_TOKEN_PATH_PREFIX = "/kiro-cost-analyzer/git-tokens"  # noqa: S105 — SSM path prefix, not a secret  # nosec B105
 
 
 def fetch_repo_token(repo_id: str, ssm_client=None) -> str:
@@ -68,7 +68,7 @@ def fetch_repo_token(repo_id: str, ssm_client=None) -> str:
     # module. Semgrep's credential-disclosure rule pattern-matches on the
     # words "token"/"parameter" in the message string, not on what value
     # is actually interpolated.
-    logger.info("Fetching Git token from SSM: repo_id=%s parameter=%s", repo_id, parameter_name)  # nosemgrep: python-logger-credential-disclosure
+    logger.info("Reading Git repo access parameter from SSM: repo_id=%s parameter=%s", repo_id, parameter_name)  # logs the parameter name only, never its value
 
     try:
         response = client.get_parameter(Name=parameter_name, WithDecryption=True)

@@ -79,13 +79,13 @@ class TestStructuredLoggerRedaction:
 
     def test_token_field_is_redacted(self):
         logger = StructuredLogger("redact-lambda")
-        entry = self._capture(logger.error, "auth failed", token="abc123secretvalue")
+        entry = self._capture(logger.error, "auth failed", token="abc123secretvalue")  # nosec B106 — test fixture
 
         assert entry["token"] == "[REDACTED]"
 
     def test_password_field_is_redacted(self):
         logger = StructuredLogger("redact-lambda")
-        entry = self._capture(logger.error, "login failed", password="hunter2")
+        entry = self._capture(logger.error, "login failed", password="hunter2")  # nosec B106 — test fixture
 
         assert entry["password"] == "[REDACTED]"
 

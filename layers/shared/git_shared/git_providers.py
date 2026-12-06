@@ -15,7 +15,7 @@ SUPPORTED_PROVIDERS: frozenset[str] = frozenset({"github", "gitlab"})
 # Deterministic order for tie-breaking and message rendering.
 PROVIDER_ORDER: tuple[str, ...] = ("github", "gitlab")
 
-SSM_TOKEN_PATH_PREFIX = "/kiro-cost-analyzer/git-tokens"
+SSM_TOKEN_PATH_PREFIX = "/kiro-cost-analyzer/git-tokens"  # SSM path prefix, not a secret  # nosec B105
 
 TOKEN_MISSING_SLUG: dict[str, str] = {
     "github": "GITHUB_TOKEN_MISSING",

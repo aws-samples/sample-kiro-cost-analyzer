@@ -21,7 +21,7 @@ from moto import mock_aws
 from backend.handlers import git_token_validation_handler as handler
 
 TABLE_NAME = "Analytics_Table"
-SENTINEL_TOKEN = "ghp_SENTINELtokenVALUE0123456789"
+SENTINEL_TOKEN = "ghp_SENTINELtokenVALUE0123456789"  # test fixture, not a real secret  # nosec B105
 
 # A public address the SSRF gate must accept, used whenever a GitLab test
 # needs the gate to pass without depending on real DNS.
