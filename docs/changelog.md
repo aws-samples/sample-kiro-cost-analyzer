@@ -4,6 +4,17 @@
 
 ## Unreleased
 
+### Security — Content Security Review scan fixes
+
+- **IAM** — `AgentCoreRuntimeBasePolicy` no longer grants `logs:CreateLogStream`/`logs:PutLogEvents` on every log group; writes are scoped to `/aws/bedrock-agentcore/runtimes/*`, and only `logs:DescribeLogGroups` keeps `log-group:*`.
+- **S3 TLS** — bucket policies use a boolean `aws:SecureTransport: false` so cfn-guard `S3_BUCKET_SSL_REQUESTS_ONLY` evaluates them; the misplaced bucket-level suppressions are removed.
+- **Logging** — `admin_user_creator` logs only request metadata (no full event, pre-signed `ResponseURL` or response body) and masks the admin email.
+- **GitHub Actions** — `release.yml` passes inputs and step outputs through `env:` instead of `${{ }}` in `run:`; `amannn/action-semantic-pull-request` is pinned to a commit SHA.
+- **Dependencies** — `frontend/package.json` pins every dependency to the version already resolved in `package-lock.json`.
+- **Sample data** — test fixtures, locale placeholders and the `IdentityStoreId` parameter description use documentation placeholders (`111122223333`, `d-1234567890`).
+- **Scanner noise** — inline `# nosec` justifications for SSM path prefixes, API routes and test fixtures; the B310 `urlopen` calls already enforce HTTPS.
+- **Docs** — changelog performance figures without a stated source are described qualitatively.
+
 ### Fix — demo polish and safe YAML loading
 
 - **Plan governance UI** — plan label, two-decimal credits in the drill-down and a drill suggestion note (#85).
@@ -50,7 +61,7 @@
 
 ### Config — guardrail PROMPT_ATTACK filter and InstructionOverride topic off
 
-- **Guardrail** — `PromptCategorizerGuardrail` PROMPT_ATTACK `InputStrength` is now `NONE` (it blocked about 96% of blocked prompts). The `InstructionOverride` denied topic (`TopicPolicyConfig`) is removed. Other filters and PII are unchanged. `PromptCategorizerGuardrailVersion` Description changed so CloudFormation publishes a new version used by `GUARDRAIL_VERSION`.
+- **Guardrail** — `PromptCategorizerGuardrail` PROMPT_ATTACK `InputStrength` is now `NONE` (it caused most of the guardrail blocks). The `InstructionOverride` denied topic (`TopicPolicyConfig`) is removed. Other filters and PII are unchanged. `PromptCategorizerGuardrailVersion` Description changed so CloudFormation publishes a new version used by `GUARDRAIL_VERSION`.
 
 ## v3.9.1 — ETL source adapters and complete RecordStatus aggregation (2026-09-14)
 
@@ -543,7 +554,7 @@ Two independent bugs caused the Prompt History table to render "No prompts found
 
 ## v2.3 — Classifier improvement (2026-04-18)
 
-- Model: Nova 2 Lite → Claude Haiku 4.5 (accuracy: ~13% → ~95%)
+- Model: Nova 2 Lite → Claude Haiku 4.5, for better categorization quality
 - MaxConcurrency raised to 50
 - Retry scoped to transient errors only
 

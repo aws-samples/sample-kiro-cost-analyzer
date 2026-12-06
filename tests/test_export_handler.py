@@ -18,7 +18,7 @@ from backend.handlers.export_handler import (
 
 SAMPLE_USERS = [
     {
-        "userId": "53ecfaaa-80a1-7073-9432-e0d2acdbd172",
+        "userId": "a1b2c3d4-5678-90ab-cdef-111122223333",
         "subscriptionTier": "PRO_PLUS",
         "totalCredits": 125.50,
         "overageCredits": 12.30,
@@ -50,7 +50,7 @@ class TestSerializeCsv:
         reader = csv.DictReader(io.StringIO(result))
         rows = list(reader)
         assert len(rows) == 2
-        assert rows[0]["UserId"] == "53ecfaaa-80a1-7073-9432-e0d2acdbd172"
+        assert rows[0]["UserId"] == "a1b2c3d4-5678-90ab-cdef-111122223333"
         assert rows[0]["SubscriptionTier"] == "PRO_PLUS"
         assert rows[0]["TotalCredits"] == "125.5"
         assert rows[0]["OverageCredits"] == "12.3"
@@ -70,7 +70,7 @@ class TestSerializeJson:
         result = _serialize_json(SAMPLE_USERS)
         parsed = json.loads(result)
         assert len(parsed) == 2
-        assert parsed[0]["userId"] == "53ecfaaa-80a1-7073-9432-e0d2acdbd172"
+        assert parsed[0]["userId"] == "a1b2c3d4-5678-90ab-cdef-111122223333"
         assert parsed[1]["totalCredits"] == 50.0
 
     def test_empty_users(self):

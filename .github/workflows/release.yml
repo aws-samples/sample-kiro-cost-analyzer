@@ -40,14 +40,18 @@ jobs:
 
       - name: Promote changelog and bump VERSION
         id: promote
+        env:
+          BUMP: ${{ inputs.bump }}
+          TITLE: ${{ inputs.title }}
         run: |
-          NEW_VERSION=$(python3 scripts/promote_changelog.py --bump "${{ inputs.bump }}" --title "${{ inputs.title }}")
+          NEW_VERSION=$(python3 scripts/promote_changelog.py --bump "$BUMP" --title "$TITLE")
           echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Push release branch
         id: push
+        env:
+          VERSION: ${{ steps.promote.outputs.version }}
         run: |
-          VERSION="${{ steps.promote.outputs.version }}"
           BRANCH="release/v$VERSION"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -58,20 +62,22 @@ jobs:
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
 
       - name: Print PR-creation instructions
+        env:
+          VERSION: ${{ steps.promote.outputs.version }}
+          BRANCH: ${{ steps.push.outputs.branch }}
+          TITLE: ${{ inputs.title }}
         run: |
-          VERSION="${{ steps.promote.outputs.version }}"
-          BRANCH="${{ steps.push.outputs.branch }}"
           {
             echo "## Release v$VERSION — one manual step left"
             echo ""
             echo "The org policy prevents Actions from opening PRs. Open the Release PR yourself:"
             echo ""
-            echo "**Option A — link:** https://github.com/${{ github.repository }}/pull/new/$BRANCH"
+            echo "**Option A — link:** https://github.com/$GITHUB_REPOSITORY/pull/new/$BRANCH"
             echo ""
             echo "**Option B — gh CLI:**"
             echo '```bash'
-            echo "gh pr create --repo ${{ github.repository }} --base main --head $BRANCH \\"
-            echo "  --title \"chore: release v$VERSION — ${{ inputs.title }}\" \\"
+            echo "gh pr create --repo $GITHUB_REPOSITORY --base main --head $BRANCH \\"
+            echo "  --title \"chore: release v$VERSION — $TITLE\" \\"
             echo "  --body \"Automated release promotion. On merge, publish-release.yml creates the v$VERSION tag and GitHub Release.\""
             echo '```'
             echo ""

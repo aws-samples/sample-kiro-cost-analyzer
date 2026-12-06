@@ -97,7 +97,7 @@ class TestGetConfig:
             ALL_ENV["SSM_BUCKET_NAME"]: "my-source-bucket",
             ALL_ENV["SSM_SOURCE_PREFIX"]: "activities/AWSLogs/123/KiroLogs/",
             ALL_ENV["SSM_PROMPTS_PREFIX"]: "prompts/AWSLogs/123/KiroLogs/",
-            ALL_ENV["SSM_IDENTITY_STORE_ID"]: "d-94671e1709",
+            ALL_ENV["SSM_IDENTITY_STORE_ID"]: "d-1234567890",
             ALL_ENV["SSM_SOURCE_BUCKET_ROLE_ARN"]: "arn:aws:iam::111222333444:role/cross-account",
             ALL_ENV["SSM_IDENTITY_STORE_ROLE_ARN"]: "arn:aws:iam::222333444555:role/idc-role",
         })
@@ -109,7 +109,7 @@ class TestGetConfig:
         assert cfg.bucket_name == "my-source-bucket"
         assert cfg.source_prefix == "activities/AWSLogs/123/KiroLogs/"
         assert cfg.prompts_prefix == "prompts/AWSLogs/123/KiroLogs/"
-        assert cfg.identity_store_id == "d-94671e1709"
+        assert cfg.identity_store_id == "d-1234567890"
         assert cfg.source_bucket_role_arn == "arn:aws:iam::111222333444:role/cross-account"
         assert cfg.identity_store_role_arn == "arn:aws:iam::222333444555:role/idc-role"
 

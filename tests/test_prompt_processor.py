@@ -18,7 +18,7 @@ def _sample_record(**overrides) -> dict:
     record = {
         "generateAssistantResponseEventRequest": {
             "prompt": "Hello?",
-            "userId": "d-94671e1709.53ecfaaa-80a1-7073-9432-e0d2acdbd172",
+            "userId": "d-1234567890.a1b2c3d4-5678-90ab-cdef-111122223333",
             "modelId": "anthropic.claude-sonnet-4-20250514-v1:0",
             "chatTriggerType": "CHAT",
             "timeStamp": "2025-01-15T14:30:25.123Z",
@@ -40,9 +40,9 @@ def _sample_record(**overrides) -> dict:
     return record
 
 
-_PATH_META = {"region": "us-east-1", "accountId": "673826570926"}
+_PATH_META = {"region": "us-east-1", "accountId": "111122223333"}
 _NAME_CACHE = {
-    "53ecfaaa-80a1-7073-9432-e0d2acdbd172": ("João Silva", "joao.silva"),
+    "a1b2c3d4-5678-90ab-cdef-111122223333": ("João Silva", "joao.silva"),
 }
 
 
@@ -55,8 +55,8 @@ class TestProcessPrompts:
 
         assert len(result) == 1
         rec = result[0]
-        assert rec["userId"] == "53ecfaaa-80a1-7073-9432-e0d2acdbd172"
-        assert rec["originalUserId"] == "d-94671e1709.53ecfaaa-80a1-7073-9432-e0d2acdbd172"
+        assert rec["userId"] == "a1b2c3d4-5678-90ab-cdef-111122223333"
+        assert rec["originalUserId"] == "d-1234567890.a1b2c3d4-5678-90ab-cdef-111122223333"
         assert rec["timestamp"] == "2025-01-15T14:30:25.123Z"
         assert rec["requestId"] == "req-abc-123"
         assert rec["modelId"] == "anthropic.claude-sonnet-4-20250514-v1:0"
@@ -66,7 +66,7 @@ class TestProcessPrompts:
         assert rec["displayName"] == "João Silva"
         assert rec["userName"] == "joao.silva"
         assert rec["region"] == "us-east-1"
-        assert rec["accountId"] == "673826570926"
+        assert rec["accountId"] == "111122223333"
         assert rec["conversationId"] == "conv-xyz"
         assert rec["utteranceId"] == "utt-456"
         assert rec["date"] == "2025-01-15"
@@ -85,7 +85,7 @@ class TestProcessPrompts:
     def test_uuid_extraction_from_directory_prefix(self):
         payload = _make_gzipped_json({"records": [_sample_record()]})
         result = process_prompts(payload, _PATH_META, _NAME_CACHE)
-        assert result[0]["userId"] == "53ecfaaa-80a1-7073-9432-e0d2acdbd172"
+        assert result[0]["userId"] == "a1b2c3d4-5678-90ab-cdef-111122223333"
 
     def test_name_cache_miss_returns_empty_names(self):
         payload = _make_gzipped_json({"records": [_sample_record()]})

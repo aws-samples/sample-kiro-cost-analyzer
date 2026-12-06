@@ -18,7 +18,7 @@ from etl.parse_handler import (
 
 ENV_VARS = {
     "SOURCE_PREFIX": "activities/AWSLogs/123456789012/KiroLogs/",
-    "PROMPTS_PREFIX": "prompts/AWSLogs/673826570926/KiroLogs/",
+    "PROMPTS_PREFIX": "prompts/AWSLogs/111122223333/KiroLogs/",
     "IDENTITY_STORE_ID": "d-1234567890",
     "USER_NAMES_TABLE": "UserNamesTable",
     "DATA_BUCKET": "test-data-bucket",
@@ -31,18 +31,18 @@ ENV_VARS = {
 
 class TestExtractPromptPathMetadata:
     def test_extracts_region_and_account(self):
-        prefix = "prompts/AWSLogs/673826570926/KiroLogs/"
+        prefix = "prompts/AWSLogs/111122223333/KiroLogs/"
         key = f"{prefix}GenerateAssistantResponse/us-east-1/2025/01/15/14/file.json.gz"
         meta = _extract_prompt_path_metadata(key, prefix)
         assert meta["region"] == "us-east-1"
-        assert meta["accountId"] == "673826570926"
+        assert meta["accountId"] == "111122223333"
 
     def test_missing_region(self):
-        prefix = "prompts/AWSLogs/673826570926/KiroLogs/"
+        prefix = "prompts/AWSLogs/111122223333/KiroLogs/"
         key = f"{prefix}other/file.json.gz"
         meta = _extract_prompt_path_metadata(key, prefix)
         assert meta["region"] == ""
-        assert meta["accountId"] == "673826570926"
+        assert meta["accountId"] == "111122223333"
 
     def test_no_account_in_prefix(self):
         prefix = "prompts/data/"
@@ -203,7 +203,7 @@ class TestParseHandlerPromptPayloadSizeRegression:
 
         event = {
             "bucket": "my-bucket",
-            "key": "prompts/AWSLogs/673826570926/KiroLogs/GenerateAssistantResponse/us-east-1/2026/08/21/05/file.json.gz",
+            "key": "prompts/AWSLogs/111122223333/KiroLogs/GenerateAssistantResponse/us-east-1/2026/08/21/05/file.json.gz",
             "fileType": "prompt",
             "correlationId": "exec-incident",
         }
@@ -349,7 +349,7 @@ class TestParseHandlerPrompt:
 
         event = {
             "bucket": "my-bucket",
-            "key": "prompts/AWSLogs/673826570926/KiroLogs/GenerateAssistantResponse/us-east-1/2025/01/15/14/file.json.gz",
+            "key": "prompts/AWSLogs/111122223333/KiroLogs/GenerateAssistantResponse/us-east-1/2025/01/15/14/file.json.gz",
             "fileType": "prompt",
             "correlationId": "exec-456",
         }
@@ -382,7 +382,7 @@ class TestParseHandlerPrompt:
 
         event = {
             "bucket": "my-bucket",
-            "key": "prompts/AWSLogs/673826570926/KiroLogs/GenerateAssistantResponse/us-east-1/2025/01/15/14/f.json.gz",
+            "key": "prompts/AWSLogs/111122223333/KiroLogs/GenerateAssistantResponse/us-east-1/2025/01/15/14/f.json.gz",
             "fileType": "prompt",
             "correlationId": "exec-xa",
         }

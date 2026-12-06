@@ -421,7 +421,7 @@ SELECT userId, originalUserId, displayName, userName, timestamp, date, hour,
        promptLength, responseLength
 FROM kiro_usage.prompts
 WHERE year = '2026' AND month = '04'
-  AND userId = '53ecfaaa-80a1-7073-9432-e0d2acdbd172'
+  AND userId = 'a1b2c3d4-5678-90ab-cdef-111122223333'
   AND date BETWEEN '2026-04-01' AND '2026-04-30'
 ORDER BY timestamp DESC
 LIMIT 50 OFFSET 0
@@ -432,8 +432,8 @@ Response:
 {
   "prompts": [
     {
-      "userId": "53ecfaaa-80a1-7073-9432-e0d2acdbd172",
-      "originalUserId": "d-94671e1709.53ecfaaa-80a1-7073-9432-e0d2acdbd172",
+      "userId": "a1b2c3d4-5678-90ab-cdef-111122223333",
+      "originalUserId": "d-1234567890.a1b2c3d4-5678-90ab-cdef-111122223333",
       "displayName": "Vinicius Batista",
       "userName": "vinicius.batista@empresa.com",
       "timestamp": "2026-04-10T14:18:03.103Z",
@@ -446,7 +446,7 @@ Response:
       "conversationId": "",
       "utteranceId": "",
       "region": "us-east-1",
-      "accountId": "673826570926",
+      "accountId": "111122223333",
       "promptLength": 245,
       "responseLength": 1830
     }
@@ -463,8 +463,8 @@ Retorna o conteúdo completo de um prompt/resposta lendo diretamente do S3.
 Response:
 ```json
 {
-  "userId": "53ecfaaa-80a1-7073-9432-e0d2acdbd172",
-  "originalUserId": "d-94671e1709.53ecfaaa-80a1-7073-9432-e0d2acdbd172",
+  "userId": "a1b2c3d4-5678-90ab-cdef-111122223333",
+  "originalUserId": "d-1234567890.a1b2c3d4-5678-90ab-cdef-111122223333",
   "displayName": "Vinicius Batista",
   "userName": "vinicius.batista@empresa.com",
   "timestamp": "2026-04-10T14:18:03.103Z",
@@ -479,7 +479,7 @@ Response:
   "utteranceId": "",
   "customizationArn": "",
   "region": "us-east-1",
-  "accountId": "673826570926"
+  "accountId": "111122223333"
 }
 ```
 
@@ -586,7 +586,7 @@ ORDER BY a.date
 Response:
 ```json
 {
-  "userId": "53ecfaaa-80a1-7073-9432-e0d2acdbd172",
+  "userId": "a1b2c3d4-5678-90ab-cdef-111122223333",
   "displayName": "Vinicius Batista",
   "userName": "vinicius.batista@empresa.com",
   "summary": {
@@ -634,7 +634,7 @@ Error Response (404):
 ```json
 {
   "error": "NotFound",
-  "message": "Nenhum dado encontrado para o userId '53ecfaaa-...'"
+  "message": "Nenhum dado encontrado para o userId 'a1b2c3d4-...'"
 }
 ```
 
@@ -894,8 +894,8 @@ Cada arquivo `prompts-content/{requestId}.json` contém:
 
 ```json
 {
-  "userId": "53ecfaaa-80a1-7073-9432-e0d2acdbd172",
-  "originalUserId": "d-94671e1709.53ecfaaa-80a1-7073-9432-e0d2acdbd172",
+  "userId": "a1b2c3d4-5678-90ab-cdef-111122223333",
+  "originalUserId": "d-1234567890.a1b2c3d4-5678-90ab-cdef-111122223333",
   "displayName": "Vinicius Batista",
   "userName": "vinicius.batista@empresa.com",
   "timestamp": "2026-04-10T14:18:03.103Z",
@@ -908,7 +908,7 @@ Cada arquivo `prompts-content/{requestId}.json` contém:
   "conversationId": "",
   "utteranceId": "",
   "region": "us-east-1",
-  "accountId": "673826570926",
+  "accountId": "111122223333",
   "prompt": "Como implementar autenticação JWT em Python?",
   "response": "Para implementar autenticação JWT em Python...",
   "promptLength": 245,
@@ -947,8 +947,8 @@ Colunas `displayName` (string) e `userName` (string) adicionadas ao schema exist
 
 | Nome do Parâmetro | Tipo | Descrição |
 |-------------------|------|-----------|
-| `/kiro-cost-analyzer/prompts-prefix` | String | **NOVO** — Prefixo base dos logs de prompt (ex: `prompts/AWSLogs/673826570926/KiroLogs/`) |
-| `/kiro-cost-analyzer/identity-store-id` | String | **NOVO** — Identity Store ID do IAM Identity Center (ex: `d-94671e1709`) |
+| `/kiro-cost-analyzer/prompts-prefix` | String | **NOVO** — Prefixo base dos logs de prompt (ex: `prompts/AWSLogs/111122223333/KiroLogs/`) |
+| `/kiro-cost-analyzer/identity-store-id` | String | **NOVO** — Identity Store ID do IAM Identity Center (ex: `d-1234567890`) |
 
 ### Template SAM — Recursos Adicionados
 
@@ -957,11 +957,11 @@ Parameters:
   # Novos parâmetros
   PromptsPrefix:
     Type: String
-    Description: "Prefixo base dos logs de prompt (ex: prompts/AWSLogs/673826570926/KiroLogs/)"
+    Description: "Prefixo base dos logs de prompt (ex: prompts/AWSLogs/111122223333/KiroLogs/)"
     Default: ""
   IdentityStoreId:
     Type: String
-    Description: "Identity Store ID do IAM Identity Center (ex: d-94671e1709)"
+    Description: "Identity Store ID do IAM Identity Center (ex: d-1234567890)"
     Default: ""
 
 Resources:

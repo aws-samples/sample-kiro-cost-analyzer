@@ -1712,7 +1712,7 @@ _P3_SINCE_STRATEGY = st.sampled_from(
     ]
 )
 
-_P3_TOKEN_VALUE = "prop3-private-token"  # noqa: S105 — test fixture value, not a real secret
+_P3_TOKEN_VALUE = "prop3-private-token"  # noqa: S105 — test fixture value, not a real secret  # nosec B105
 
 
 class _P3FakeSsmClient:
@@ -2429,7 +2429,7 @@ _P18_MRS_NETWORK_FAILURE = "mrs_network_failure"
 
 _P18_ALL_SCENARIOS = sorted(_P18_ERROR_SCENARIOS) + [_P18_MRS_NETWORK_FAILURE]
 
-_P18_TOKEN_VALUE = "prop18-private-token"  # noqa: S105 — test fixture value, not a real secret
+_P18_TOKEN_VALUE = "prop18-private-token"  # noqa: S105 — test fixture value, not a real secret  # nosec B105
 
 
 def _p18_make_response(status_code, json_value=None):

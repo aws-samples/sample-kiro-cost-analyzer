@@ -59,7 +59,7 @@ Esta feature visa ingerir esses logs de prompt, correlacioná-los com os dados d
 #### Critérios de Aceitação
 
 1. THE Template_SAM SHALL criar um parâmetro no Parameter_Store para o Prefixo_Prompts com valor padrão vazio
-2. THE Template_SAM SHALL aceitar um parâmetro de deploy `PromptsPrefix` para configurar o Prefixo_Prompts inicial (ex: `prompts/AWSLogs/673826570926/KiroLogs/`)
+2. THE Template_SAM SHALL aceitar um parâmetro de deploy `PromptsPrefix` para configurar o Prefixo_Prompts inicial (ex: `prompts/AWSLogs/111122223333/KiroLogs/`)
 3. WHEN o ETL_Prompts inicia uma execução, THE ETL_Prompts SHALL ler o Prefixo_Prompts a partir do Parameter_Store
 4. WHEN o Prefixo_Prompts está vazio ou não configurado, THE ETL_Prompts SHALL ignorar o processamento de prompts e registrar um log informativo
 5. THE Dashboard SHALL exibir o Prefixo_Prompts na tela de configuração, permitindo ao administrador visualizar e alterar o valor
@@ -205,7 +205,7 @@ Esta feature visa ingerir esses logs de prompt, correlacioná-los com os dados d
 
 #### Critérios de Aceitação
 
-1. THE Template_SAM SHALL aceitar um parâmetro de deploy `IdentityStoreId` com valor padrão vazio, representando o Identity Store ID do IAM Identity Center (ex: `d-94671e1709`)
+1. THE Template_SAM SHALL aceitar um parâmetro de deploy `IdentityStoreId` com valor padrão vazio, representando o Identity Store ID do IAM Identity Center (ex: `d-1234567890`)
 2. THE Template_SAM SHALL criar um parâmetro no Parameter_Store (`/kiro-cost-analyzer/identity-store-id`) com o valor do `IdentityStoreId`
 3. WHEN o IdentityStoreId está configurado e o ETL processa registros de atividade, THE ETL SHALL coletar todos os userIds únicos e resolver seus nomes via API `identitystore:DescribeUser`
 4. THE ETL SHALL armazenar o mapeamento `userId → displayName, userName (email)` em uma tabela DynamoDB de cache (`UserNamesTable`) com campos: `userId` (PK), `displayName`, `userName`, `resolvedAt` (timestamp ISO 8601)

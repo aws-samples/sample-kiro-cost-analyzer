@@ -18,7 +18,7 @@ def _sample_record(**overrides) -> dict:
     record = {
         "generateAssistantResponseEventRequest": {
             "prompt": "Hello?",
-            "userId": "d-94671e1709.53ecfaaa-80a1-7073-9432-e0d2acdbd172",
+            "userId": "d-1234567890.a1b2c3d4-5678-90ab-cdef-111122223333",
             "modelId": "claude-opus-4.6",
             "chatTriggerType": "MANUAL",
             "timeStamp": "2026-04-10T14:18:03.103Z",
@@ -52,7 +52,7 @@ class TestParsePromptFile:
         assert isinstance(rec, RawPromptRecord)
         assert rec.prompt == "Hello?"
         assert rec.response == "Hi there!"
-        assert rec.userId == "d-94671e1709.53ecfaaa-80a1-7073-9432-e0d2acdbd172"
+        assert rec.userId == "d-1234567890.a1b2c3d4-5678-90ab-cdef-111122223333"
         assert rec.modelId == "claude-opus-4.6"
         assert rec.triggerType == "MANUAL"
         assert rec.timestamp == "2026-04-10T14:18:03.103Z"

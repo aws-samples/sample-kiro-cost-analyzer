@@ -130,7 +130,7 @@ def test_kiro_prompt_adapter_matches_existing_processor(
     raw = {
         "generateAssistantResponseEventRequest": {
             "prompt": prompt,
-            "userId": "d-123.53ecfaaa-80a1-7073-9432-e0d2acdbd172",
+            "userId": "d-123.a1b2c3d4-5678-90ab-cdef-111122223333",
             "modelId": "anthropic.claude-sonnet-4-20250514-v1:0",
             "chatTriggerType": trigger,
             "timeStamp": "2026-09-14T00:01:02.003Z",

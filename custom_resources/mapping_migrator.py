@@ -364,4 +364,4 @@ def _send_response(event, context, status, data):
         headers={"Content-Type": ""},
         method="PUT",
     )
-    urllib.request.urlopen(req)  # noqa: S310 — URL scheme validated above
+    urllib.request.urlopen(req)  # noqa: S310 — URL scheme validated above  # nosec B310
