@@ -11,8 +11,10 @@ scenario that matches where your Kiro source data lives:
 - [Scenario B — Cross-account](#scenario-b--cross-account): the source bucket
   and/or IAM Identity Center live in a **different** account from the app.
 
-Both scenarios share the same [prerequisites](#prerequisites) and
-[first-deploy recipe](#first-deploy-sam-deploy---guided).
+Both scenarios share the same [prerequisites](#prerequisites),
+[first-deploy recipe](#first-deploy-sam-deploy---guided), and
+[Identity Center sign-in setup](#set-up-identity-center-sign-in) — the last of
+which is a console step that cannot be scripted, so read it before you start.
 
 ## Prerequisites
 
@@ -20,11 +22,16 @@ Both scenarios share the same [prerequisites](#prerequisites) and
 - AWS SAM CLI (`brew install aws-sam-cli`)
 - Node.js 18+ and Python 3.13+
 - An S3 bucket containing Kiro activity logs (its name → `SourceBucketName`)
-- An admin email address for the initial Cognito user
 - Your app account ID — `aws sts get-caller-identity --query Account --output text`
 - Bedrock model access enabled in the target region for Claude Haiku 4.5 and
   Claude Sonnet 4.6 — see [Region and model availability](#region-and-model-availability)
-- (Optional) IAM Identity Center ID (`d-xxxxxxxxxx`) for user-name resolution
+- An AWS IAM Identity Center instance, its Identity Store ID (`d-xxxxxxxxxx` →
+  `IdentityStoreId`), and **console access to the account where Identity Center
+  lives**, because the SAML application is created by hand there — see
+  [Set up Identity Center sign-in](#set-up-identity-center-sign-in). Users sign
+  in with their Identity Center credentials, so this is no longer optional.
+- An Identity Center group whose members should be KCA administrators, and its
+  group ID (→ `AdminGroupId`)
 - (Cross-account only) a profile for the **source** account, and the source
   bucket's KMS key ARN if it is SSE-KMS encrypted — see
   [Find the source bucket's KMS key](#1-find-the-source-buckets-kms-key)
@@ -150,12 +157,20 @@ Template parameters `--guided` asks for:
 | Parameter | Required | Value |
 |---|---|---|
 | `SourceBucketName` | yes | name of the S3 bucket with Kiro logs |
-| `AdminEmail` | yes | email for the first Cognito user |
 | `SourcePrefix` | yes | CSV prefix, e.g. `activities/AWSLogs/<source-account-id>/KiroLogs/`. An explicitly empty string (`SourcePrefix=""`) is accepted for a bucket-root deployment. |
 | `PromptsPrefix` | yes | prompt-log prefix, e.g. `prompts/AWSLogs/<source-account-id>/KiroLogs/`. An explicitly empty string (`PromptsPrefix=""`) is accepted for a bucket-root deployment. |
-| `IdentityStoreId` | no | `d-xxxxxxxxxx` for user-name resolution |
+| `AppBaseUrl` | yes | public base URL of the SPA, `https://<CloudFrontDomainName>`, no trailing slash. CloudFront assigns this domain, so on a brand-new stack you pass a placeholder and re-deploy with the real value — see [Set up Identity Center sign-in](#set-up-identity-center-sign-in). |
+| `AdminGroupId` | yes | Identity Store **group** UUID whose members get the `global` scope. A display name is rejected by the parameter's `AllowedPattern`. |
+| `SamlMetadataUrl` | no (empty on the first deploy) | `https://…` IdP metadata URL of the Identity Center SAML application. Until it is set, `IdcSamlProvider` is not created and **nobody can sign in**. |
+| `IdentityStoreId` | effectively yes | `d-xxxxxxxxxx`. Used for user-name resolution and, now, to resolve the signed-in user's Identity Center user id and group membership. Sign-in fails without it. |
 | `SourceBucketRoleArn` | no | cross-account only — see [Scenario B](#scenario-b--cross-account) |
 | `IdentityStoreRoleArn` | no | cross-account only — see [Scenario B](#scenario-b--cross-account) |
+
+> **Authentication needs a second pass.** `SamlMetadataUrl` and `AdminGroupId`
+> depend on an Identity Center application you create by hand *against this
+> stack's outputs*, so the first deploy intentionally lands with sign-in
+> disabled. Follow [Set up Identity Center sign-in](#set-up-identity-center-sign-in)
+> immediately after it.
 
 > **`--stack-name`.** The stack name (set via the `--guided` prompt, or
 > `--stack-name` on a raw `sam deploy`) is also used to prefix the names of the
@@ -176,13 +191,166 @@ sam deploy \
     SourceBucketName=YOUR-S3-BUCKET \
     SourcePrefix=activities/AWSLogs/ACCOUNT_ID/KiroLogs/ \
     PromptsPrefix=prompts/AWSLogs/ACCOUNT_ID/KiroLogs/ \
-    IdentityStoreId=d-XXXXXXXXXX \
-    AdminEmail=admin@example.com
+    IdentityStoreId=d-1234567890 \
+    AdminGroupId=00000000-0000-0000-0000-000000000000 \
+    AppBaseUrl=https://example.cloudfront.net \
+    SamlMetadataUrl=
 ```
 
 All three of `--resolve-s3`, `--capabilities ...`, and `--stack-name` are
 required; omitting any of them fails the deploy. `--guided` sets them for you,
 which is why it is the recommended path.
+
+---
+
+## Set up Identity Center sign-in
+
+Users sign in with AWS IAM Identity Center, federated into the Cognito user pool
+over SAML 2.0. Cognito only validates the assertion — it holds no password, no
+group and no directory of its own
+([why it is still in the stack](security.md#why-cognito-is-still-in-the-stack)).
+
+**The SAML application cannot be created by API.** `sso-admin:CreateApplication`
+rejects the `custom-saml` provider — it answers *"The application provider … is
+not supported for this action"* — so there is no CloudFormation resource and no
+CLI command for this step. It is a console step, and this sample documents it
+rather than pretending otherwise.
+
+**It must be done in the account where Identity Center lives.** If Identity
+Center is in another account (typically the organization's management account)
+and no delegated administrator is registered, instance-scoped `sso-admin`
+operations are **denied from the member account** where KCA is deployed. Sign in
+to the Identity Center account's console for step 2.
+
+Because the application is configured against *this stack's* Cognito domain and
+user pool id, and because CloudFront assigns the domain that the application
+redirects back to, the setup is a two-pass deploy.
+
+### 1. Deploy the stack with sign-in disabled
+
+Use `sam build && sam deploy --guided` on a fresh clone (it writes
+`samconfig.toml`), or `make deploy-infra` on a stack that already has one.
+
+Pass `SamlMetadataUrl=""` and set `AppBaseUrl` to the stack's existing
+CloudFront URL. On a **brand-new** stack that URL does not exist yet: pass a
+placeholder such as `https://example.cloudfront.net`, let the deploy finish,
+then read the real value and re-deploy with it:
+
+```bash
+aws cloudformation describe-stacks --stack-name kiro-cost-analyzer \
+  --query "Stacks[0].Outputs[?OutputKey=='CloudFrontDomainName'].OutputValue" --output text
+```
+
+`AppBaseUrl` exists as a parameter precisely because referencing the
+distribution's domain inside the stack would close a dependency cycle
+(`CognitoUserPoolClient` → `CloudFrontDistribution` → `ApiGateway` →
+`AuthFunction`), so the domain is handed back to the stack instead.
+
+While `SamlMetadataUrl` is empty, `IdcSamlProvider` is not created and **nobody
+can sign in**. That is the expected state between this step and step 4. The app
+client lists `COGNITO` as an inert placeholder in that state: the pool has no
+users and no password or SRP auth flow, so it is not a way in.
+
+Collect the two outputs the next step needs:
+
+```bash
+aws cloudformation describe-stacks --stack-name kiro-cost-analyzer \
+  --query "Stacks[0].Outputs[?OutputKey=='CognitoDomain'||OutputKey=='UserPoolId']" --output table
+```
+
+### 2. Create the SAML application in the Identity Center console
+
+In the **Identity Center account**: *IAM Identity Center → Applications →
+Add application → I have an application I want to set up → SAML 2.0*.
+
+| Field | Value |
+|---|---|
+| Application ACS URL | `https://<CognitoDomain output>/saml2/idpresponse` |
+| Application SAML audience | `urn:amazon:cognito:sp:<UserPoolId output>` |
+
+Attribute mappings:
+
+| Application attribute | Maps to this string value or user attribute | Format |
+|---|---|---|
+| `Subject` | `${user:subject}` | Persistent |
+| `email` | `${user:email}` | Basic |
+
+The `email` mapping is not optional: it is how KCA resolves the caller to an
+Identity Center user when the SAML subject turns out not to be the user UUID.
+
+Then **assign the users and groups** that may use KCA — including the group you
+will pass as `AdminGroupId`. Note that **nested groups are not supported for
+application assignment**: assign the immediate group whose members should get
+in, not a parent that contains it.
+
+Finally, copy the application's **IdP metadata URL** (the metadata file's
+location, under the application's details). That string is `SamlMetadataUrl`.
+
+### 3. Find the administrator group ID
+
+```bash
+aws identitystore list-groups \
+  --identity-store-id d-1234567890 \
+  --region sa-east-1
+```
+
+Take the `GroupId` (a UUID) of the group that should receive the `global` scope
+— not its `DisplayName`, which the `AdminGroupId` parameter rejects. Run this
+with credentials that can read the identity store; in a cross-account topology
+that is the Identity Center account.
+
+### 4. Re-deploy with the metadata URL and the group
+
+Set `SamlMetadataUrl` and `AdminGroupId` in `samconfig.toml` (or pass them with
+`--parameter-overrides`) and run:
+
+```bash
+make deploy-infra
+```
+
+This creates `IdcSamlProvider` and switches the app client's
+`SupportedIdentityProviders` to it. Sign-in works from here on.
+
+> **Flipping `GenerateSecret` replaces the app client.** CloudFormation cannot
+> add a secret to an existing `AWS::Cognito::UserPoolClient`, so upgrading a
+> stack that predates this feature issues a **new client id** (the
+> `UserPoolClientId` output changes). That does **not** change the user pool id,
+> and the SAML audience keys on the *pool* — so
+> `urn:amazon:cognito:sp:<UserPoolId>` stays valid and there is no need to
+> re-do the Identity Center configuration. The frontend no longer consumes the
+> client id either; `AuthFunction` reads the client and its secret from the pool
+> at runtime.
+
+### 5. Deploy the frontend
+
+```bash
+make deploy-frontend
+```
+
+The generated `frontend/.env.production` now contains a single line,
+`VITE_API_URL=/api`: the SPA and the API share one CloudFront origin, so there
+is no Cognito domain, user pool id or client id in the build.
+
+### Verifying and troubleshooting
+
+- **The sign-in button does nothing / 500 from `/api/auth/login`.** Most often
+  `SamlMetadataUrl` is still empty, so there is no identity provider to send
+  the user to.
+- **Cognito reports an invalid SAML response or audience.** Re-check the ACS
+  URL and the audience string against the current `CognitoDomain` and
+  `UserPoolId` outputs.
+- **"You are not authorized to use this application".** The assertion arrived
+  but no Identity Center user could be resolved from it — usually the `email`
+  attribute mapping is missing, or the signed-in person has no email in the
+  identity store.
+- **Signed in, but the dashboard shows no administrative tabs.** The caller
+  resolved to `scope: self`. Confirm they are a direct member of the
+  `AdminGroupId` group (nested membership does not count for the application
+  assignment) and that `IdentityStoreId` is set on the stack. Group membership
+  is re-checked on a live session within 15 minutes, so a just-granted
+  membership is not instant.
+- **Check what the API thinks you are.** `GET /api/me` returns
+  `{userId, displayName, scope, groups}` for the current session.
 
 ---
 
@@ -207,17 +375,25 @@ make deploy-infra
 make deploy-infra AWS_PROFILE=my-profile   # if you use a named profile
 ```
 
-### 2. Deploy the frontend
+### 2. Set up sign-in
+
+Create the SAML application in Identity Center and re-deploy with
+`SamlMetadataUrl` and `AdminGroupId` — see
+[Set up Identity Center sign-in](#set-up-identity-center-sign-in). Nobody can
+sign in until this is done, even though the stack is green.
+
+### 3. Deploy the frontend
 
 ```bash
 make deploy-frontend
 make deploy-frontend AWS_PROFILE=my-profile
 ```
 
-Generates `frontend/.env.production` from the stack outputs, builds the SPA,
-syncs it to the website S3 bucket, and invalidates the CloudFront cache.
+Generates `frontend/.env.production` (a single `VITE_API_URL=/api` line), builds
+the SPA, syncs it to the website S3 bucket, and invalidates the CloudFront
+cache.
 
-### 3. Deploy the correlation agent (optional)
+### 4. Deploy the correlation agent (optional)
 
 The Git-Kiro correlation feature runs on Amazon Bedrock AgentCore. It is a
 separate deploy from the SAM stack and goes into the **same account** as the app
@@ -256,7 +432,7 @@ works without it. Until you run it, `CorrelationAgentRuntimeArn` stays `"NONE"`
 and the correlation worker returns a clean error instead of invoking a
 non-existent runtime.
 
-### 4. Run the ETL
+### 5. Run the ETL
 
 See [Run the ETL](#run-the-etl).
 
@@ -268,6 +444,15 @@ The source bucket and/or IAM Identity Center live in a **different** account
 (the *source* account) from the app (the *app* account). Access is granted by
 IAM roles deployed **in the source account** that the app account assumes via
 STS. Deploy those roles **first**, then feed their ARNs into the app deploy.
+
+> **Sign-in does not go through the assumed role.** `IdentityStoreRoleArn` is
+> used by the ETL's name-resolution path. `AuthFunction` and
+> `SessionAuthorizerFunction` call the identity store with their own execution
+> roles (the `IdentityStoreRead` and `IdentityStoreGroupRead` statements in
+> `template.yaml`), so a cross-account Identity Center must permit those
+> `identitystore:` and `sso-directory:` reads from the app account. The SAML
+> application itself is always created in the Identity Center account's
+> console — see [Set up Identity Center sign-in](#set-up-identity-center-sign-in).
 
 Throughout this section:
 
@@ -335,7 +520,9 @@ sam deploy --guided --profile app-profile
 #   IdentityStoreId      = d-XXXXXXXXXX
 #   SourceBucketRoleArn  = arn:aws:iam::SOURCE_ACCOUNT_ID:role/kiro-cost-analyzer-cross-account-read
 #   IdentityStoreRoleArn = arn:aws:iam::SOURCE_ACCOUNT_ID:role/kiro-cost-analyzer-identity-store-read
-#   AdminEmail           = admin@example.com
+#   AdminGroupId         = 00000000-0000-0000-0000-000000000000
+#   AppBaseUrl           = https://example.cloudfront.net
+#   SamlMetadataUrl      = (empty on the first deploy)
 ```
 
 Equivalent non-interactive form:
@@ -354,19 +541,27 @@ sam build && sam deploy \
     IdentityStoreId=d-XXXXXXXXXX \
     SourceBucketRoleArn=arn:aws:iam::SOURCE_ACCOUNT_ID:role/kiro-cost-analyzer-cross-account-read \
     IdentityStoreRoleArn=arn:aws:iam::SOURCE_ACCOUNT_ID:role/kiro-cost-analyzer-identity-store-read \
-    AdminEmail=admin@example.com
+    AdminGroupId=00000000-0000-0000-0000-000000000000 \
+    AppBaseUrl=https://example.cloudfront.net \
+    SamlMetadataUrl=
 ```
 
 > You can also set the role ARNs after deploy, without redeploying: paste them
 > into **Settings → Source Bucket Role ARN** / **Identity Store Role ARN** in
 > the app.
 
-### 4. Frontend and agent
+### 4. Set up sign-in
+
+Same as the single-account flow, except that step 2 of
+[Set up Identity Center sign-in](#set-up-identity-center-sign-in) runs in the
+**Identity Center account's** console, not the app account's.
+
+### 5. Frontend and agent
 
 Same as the single-account flow — run `make deploy-frontend AWS_PROFILE=app-profile`
 and (optionally) `make deploy-agentcore AWS_PROFILE=app-profile` (after the
 stack exists, so the ARN sync in step 3 has its target parameter). See
-[step 3 of Scenario A](#3-deploy-the-correlation-agent-optional) for details.
+[step 4 of Scenario A](#4-deploy-the-correlation-agent-optional) for details.
 
 ### Rollback to single-account
 
@@ -403,12 +598,24 @@ aws stepfunctions start-execution \
 ```bash
 cd frontend
 cp .env.example .env.local
-# Fill in with deploy outputs (ApiUrl, CognitoDomain, ClientId)
+# Optional: set VITE_API_URL to the address the dev server proxies /api/* to
 npm install
 npm run dev
 ```
 
 Or `make dev` from the repo root.
+
+The built app takes no configuration — the SPA always calls `/api/*` on its own
+origin, and sign-in is driven entirely by the backend. In dev, `VITE_API_URL` is
+only the **proxy target** for `/api/*` (default `http://localhost:3001`; set it
+to `http://localhost:3000` to work against `sam local start-api`). See
+[frontend/README.md](../frontend/README.md).
+
+> Sign-in cannot complete against `localhost`: the session cookie is `Secure`
+> and the Cognito app client's only registered callback URL is
+> `${AppBaseUrl}/api/auth/callback`. Local work on authenticated pages means
+> pointing the proxy at a deployed API and reusing its cookie, or stubbing
+> `GET /api/me`.
 
 ## Get deploy outputs
 

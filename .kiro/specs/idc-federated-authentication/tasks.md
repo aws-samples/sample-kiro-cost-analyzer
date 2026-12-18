@@ -108,7 +108,7 @@ Unlike `.kiro/specs/idc-oauth-authentication/`, this plan has **no validation ga
 - [ ] 10. Rework the Cognito resources in `template.yaml`
   - Add `IdcSamlProvider` (`AWS::Cognito::UserPoolIdentityProvider`, SAML, `MetadataURL` from the new `SamlMetadataUrl` parameter, `IDPSignout: true`, `AttributeMapping.email: email`).
   - App client: `GenerateSecret: true`, `SupportedIdentityProviders: [IdcSaml]`, `ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]`, `AllowedOAuthFlows: [code]`, scopes `openid email profile`, callback `/api/auth/callback`, logout the site root.
-  - Remove the `kiro_user_id` schema attribute, `AdminGroup`, `AdminUserCreatorFunction`, `AdminUserCreation`, the `AdminEmail` parameter, and `CognitoAdminAccess` from the backend role.
+  - Remove `AdminGroup`, `AdminUserCreatorFunction`, `AdminUserCreation`, the `AdminEmail` parameter, and `CognitoAdminAccess` from the backend role. Leave the `kiro_user_id` schema attribute declared and unreferenced: Cognito rejects its deletion, so removing it would mean replacing the user pool.
   - Add the `SamlMetadataUrl` and `AdminGroupId` parameters, both patterned so an empty value fails validation.
   - Remove the `UserPoolClientId` output; the client id is no longer a frontend input.
   - _Requirements: 1.1, 1.2, 1.4, 1.6, 6.2_

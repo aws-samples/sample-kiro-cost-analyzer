@@ -77,6 +77,20 @@ Resources:
         - Name: email
           Required: true
           Mutable: true
+        # Dead weight, and it has to stay. This attribute carried the
+        # administrator-maintained link from a Cognito sub to a Kiro userId;
+        # nothing reads or writes it any more. Cognito refuses to drop it:
+        # "Existing schema attributes cannot be modified or deleted". Removing
+        # it would mean replacing the whole user pool, which buys nothing,
+        # since an unreferenced custom attribute is inert. It disappears the
+        # next time this pool is created from scratch.
+        - Name: kiro_user_id
+          AttributeDataType: String
+          Mutable: true
+          Required: false
+          StringAttributeConstraints:
+            MaxLength: "128"
+            MinLength: "0"
       # No user ever has a password: every identity is federated from IAM
       # Identity Center over SAML. The policy is kept only because the pool
       # requires one.
@@ -708,6 +722,15 @@ Resources:
     Properties:
       TableName: !Sub "${AWS::StackName}-analytics"
       BillingMode: PAY_PER_REQUEST
+      # Three item types carry a TTL and rely on this to be swept: cached
+      # correlation analyses (ANALYSIS#, 7 days), sessions (SESSION#, 8 hours)
+      # and in-flight OAuth transactions (OAUTHSTATE#, 10 minutes). Without it
+      # they accumulate forever. The session read path re-checks expiry in code
+      # as well, because DynamoDB's deletion is eventual -- expiry is a
+      # correctness property, not a housekeeping one.
+      TimeToLiveSpecification:
+        AttributeName: TTL
+        Enabled: true
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       SSESpecification:
@@ -1743,6 +1766,17 @@ Resources:
         - DynamoDBCrudPolicy:
             TableName: !Ref UserNamesTable
         - Statement:
+            # AnalyticsTable and UserNamesTable are encrypted with the
+            # customer-managed key, so a DynamoDB call fails without this even
+            # when the table policy allows it.
+            - Sid: KMSForDynamoDB
+              Effect: Allow
+              Action:
+                - kms:Decrypt
+                - kms:GenerateDataKey
+                - kms:DescribeKey
+              Resource:
+                - !GetAtt KCAEncryptionKey.Arn
             - Sid: ReadAppClientSecret
               Effect: Allow
               Action:
@@ -1822,6 +1856,17 @@ Resources:
                 - sso-directory:DescribeGroup
                 - sso-directory:DescribeGroups
               Resource: "*"
+            # AnalyticsTable and UserNamesTable are encrypted with the
+            # customer-managed key, so a DynamoDB call fails without this even
+            # when the table policy allows it.
+            - Sid: KMSForDynamoDB
+              Effect: Allow
+              Action:
+                - kms:Decrypt
+                - kms:GenerateDataKey
+                - kms:DescribeKey
+              Resource:
+                - !GetAtt KCAEncryptionKey.Arn
 
   SessionAuthorizerPermission:
     Type: AWS::Lambda::Permission

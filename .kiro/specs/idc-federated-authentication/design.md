@@ -148,7 +148,9 @@ The app client changes materially:
 
 `GenerateSecret: true` is the change that forces the BFF and forbids a browser-side flow — the secret is read by `AuthFunction` from the pool, never emitted to the frontend build.
 
-**Removed from the pool:** the `kiro_user_id` custom schema attribute, `AdminGroup`, `AdminUserCreatorFunction`, `AdminUserCreation`, the `AdminEmail` parameter, the password policy's relevance (kept only because the pool requires one; no user ever has a password), and `CognitoAdminAccess` from the backend role.
+**Removed from the pool:** `AdminGroup`, `AdminUserCreatorFunction`, `AdminUserCreation`, the `AdminEmail` parameter, the password policy's relevance (kept only because the pool requires one; no user ever has a password), and `CognitoAdminAccess` from the backend role.
+
+The `kiro_user_id` custom schema attribute **stays**, unreferenced. Removing it was attempted and rejected by the service: `Existing schema attributes cannot be modified or deleted`. Dropping it would mean replacing the user pool, which buys nothing — nothing reads or writes the attribute any more, and an unreferenced custom attribute is inert. It disappears whenever this pool is next created from scratch.
 
 ### Data model
 

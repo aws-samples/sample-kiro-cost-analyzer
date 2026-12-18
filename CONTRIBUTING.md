@@ -67,9 +67,7 @@ pip install -r requirements-dev.txt
 
   The region is required: `botocore` resolves one when a client is constructed, before `moto` intercepts the call. A few tests additionally need a placeholder credential pair (`AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing AWS_SESSION_TOKEN=testing`). No test reaches a real AWS endpoint. CI runs the same command with `-q`.
 
-- **Frontend**: `cd frontend && npm run lint`, `npm run test` and `npm run build` (the build also runs the locale parity check and `tsc -b`).
-
-  `npm run test` needs `VITE_COGNITO_USER_POOL_ID` and `VITE_COGNITO_CLIENT_ID` set to any placeholder value, or three test files fail to import.
+- **Frontend**: `cd frontend && npm run lint`, `npm run test` and `npm run build` (the build also runs the locale parity check and `tsc -b`). No environment variables are needed: the SPA reaches the API at the relative path `/api` and never talks to an identity provider directly.
 
 - **Infrastructure**: `sam validate` for any `template.yaml` change
 

@@ -43,7 +43,7 @@ Authorization tiers beyond administrator / own-data-only are specified separatel
 2. THE system SHALL NOT provision, store, or validate any password, and SHALL NOT expose sign-up, password-reset, or new-password flows.
 3. WHEN a user's IDC account is disabled, deleted, or unassigned from SAML_Application THEN that user SHALL lose the ability to obtain a new KCA_Session with no KCA-side configuration change.
 4. THE deployed stack SHALL retain no Cognito user pool group, no administrator-bootstrap custom resource, and no Cognito administrative API permission on the backend role.
-5. THE `custom:kiro_user_id` attribute, the `GET /api/kiro-users` autocomplete that populated it, and the administrative user-linking surface that wrote it SHALL be removed.
+5. THE `GET /api/kiro-users` autocomplete, the administrative user-linking surface, and every read and write of `custom:kiro_user_id` SHALL be removed. THE attribute itself SHALL remain declared on the user pool, because Cognito rejects its deletion ("Existing schema attributes cannot be modified or deleted") and dropping it would require replacing the pool; an unreferenced custom attribute is inert.
 6. IF the deployment has not been configured with Pool_Idp metadata and an Admin_Group THEN the stack SHALL fail validation at deploy time rather than deploy an application nobody can administer.
 
 ### Requirement 2: Browser sign-in flow

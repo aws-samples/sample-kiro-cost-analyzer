@@ -12,7 +12,7 @@ This document describes the practices, conventions, and patterns adopted in this
 
 **Kiro Cost Analyzer (KCA)** is a serverless application for analyzing Kiro usage and costs. The architecture is composed of:
 
-- **Backend**: Lambda API (Python 3.13) behind API Gateway + Cognito Authorizer
+- **Backend**: Lambda API (Python 3.13) behind API Gateway + a session-cookie Lambda authorizer (`SessionAuthorizerFunction`), with sign-in federated from AWS IAM Identity Center
 - **Frontend**: React + TypeScript SPA with Cloudscape Design System, internationalized via `react-i18next`
 - **ETL**: Step Functions pipeline (Standard + Distributed Map Express) with Python Lambdas
 - **Infrastructure**: AWS SAM (`template.yaml`) + CloudFormation
@@ -53,10 +53,10 @@ Every significant feature follows a spec-driven flow with three documents under 
 ## 3. Project Structure
 
 ```
-├── backend/                  # API Lambda (handler + handlers/ + repository/ + models/ + utils/)
+├── backend/                  # API Lambda (handler + auth/ + handlers/ + repository/ + models/ + utils/)
 ├── etl/                      # ETL pipeline (handlers + processors/ + repository/ + utils/)
 ├── frontend/                 # React + TypeScript SPA (Cloudscape + i18n)
-├── shared/                   # Code shared between backend and etl
+├── layers/shared/shared/     # SharedLayer — code shared between backend and etl
 ├── custom_resources/         # CloudFormation Custom Resources
 ├── scripts/                  # Utility and build-time scripts (e.g., check-locales.ts)
 ├── tests/                    # Python tests (pytest + moto + hypothesis)
@@ -73,11 +73,16 @@ Every significant feature follows a spec-driven flow with three documents under 
 ```
 backend/
 ├── handler.py                # Entry point — API Gateway request router
-├── handlers/                 # One handler per domain (usage, config, users, prompts, feedback, etc.)
+├── session_authorizer.py     # API Gateway REQUEST Lambda authorizer over the session cookie
+├── auth/                     # identity.py (IDC user id resolution), scope.py, session.py
+├── handlers/                 # One handler per domain (auth, usage, config, prompts, feedback, etc.)
 ├── repository/               # Data access layer (DynamoDB)
 ├── models/                   # Dataclasses for typing
 └── utils/                    # Utilities (logging, normalization)
 ```
+
+There is no `users` handler: there is no local user directory to administer.
+Provisioning happens in IAM Identity Center.
 
 ### 3.2 ETL Layout (Python)
 
@@ -95,8 +100,8 @@ etl/
 frontend/src/
 ├── App.tsx                   # Main layout (AppLayout + routes)
 ├── main.tsx                  # Entry point (providers composition: I18nProvider → AuthProvider → App)
-├── api/client.ts             # Generic HTTP client with auth
-├── auth/                     # AuthProvider (Cognito) + useAuth hook
+├── api/client.ts             # Same-origin HTTP client (cookie credentials + CSRF header)
+├── auth/                     # AuthProvider (session from GET /api/me) + useAuth hook
 ├── i18n/                     # i18n runtime (I18nProvider, useI18n, formatters, resolver)
 ├── locales/                  # Translation catalogs (en.json, pt-BR.json) + generated keys.d.ts
 ├── components/               # Reusable components (tables, cards, charts, LanguageSwitcher, etc.)
@@ -139,7 +144,7 @@ class AnalyticsWriter:
 
 #### Structured logging
 
-Use `StructuredLogger` (from `shared/structured_logger.py`) in every Lambda. Logs are emitted as JSON with consistent fields:
+Use `StructuredLogger` (from `layers/shared/shared/structured_logger.py`, imported as `shared.structured_logger` through `SharedLayer`) in every Lambda. Logs are emitted as JSON with consistent fields:
 
 ```python
 logger = StructuredLogger("lambda-name", correlation_id)
@@ -235,17 +240,18 @@ Authoritative reference: `.kiro/specs/i18n-english-default/`.
 #### API Client
 
 - Use the centralized client at `api/client.ts` (`get`, `post`, `put`, `del`)
-- The JWT token is managed automatically via `localStorage`
+- `BASE_URL` is `/api`: the SPA and the API share one CloudFront origin, so there is no build-time API URL. Requests are sent with `credentials: 'same-origin'` and carry no `Authorization` header.
 - Errors are typed with `ApiError` (distinguishes `isServerError` vs `isClientError`)
 - `401` responses trigger an automatic redirect to login
 
 #### Authentication
 
-- Cognito via `amazon-cognito-identity-js`
-- `AuthProvider` is a Context Provider at the root
-- `useAuth()` hook for auth state
-- Tokens stored in `localStorage` under keys prefixed `kiro_`
-- Expired tokens are refreshed automatically
+- AWS IAM Identity Center federated into the Cognito user pool over SAML 2.0. Cognito is the SAML service provider only — no password, no sign-up, no password reset, no user pool group.
+- The frontend holds **no credential and no token**. The session is an opaque id in the `kca_session` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`), issued by the backend. Never write a credential to `localStorage` or `sessionStorage`.
+- `AuthProvider` is a Context Provider at the root; `useAuth()` exposes auth state. The session is established by `GET /api/me`, which returns `{userId, displayName, scope, groups}`.
+- `login()` fetches `GET /api/auth/login` and navigates to the returned `authorizeUrl`; `logout()` posts `POST /api/auth/logout` and then redirects through the Cognito logout endpoint.
+- Administrator-only UI is gated on `scope === 'global'`, never on a boolean flag derived client-side.
+- CSRF: the script-readable `kca_csrf` cookie is echoed in an `X-CSRF-Token` header on every non-`GET` request, and compared server-side against the session record.
 
 #### Types
 
@@ -270,10 +276,12 @@ Authoritative reference: `.kiro/specs/i18n-english-default/`.
 | Tier breakdown | `GLOBAL` | `STATS#TIER#{tier}#{date}` |
 | Client type breakdown | `GLOBAL` | `STATS#CLIENT#{clientType}#{date}` |
 | ETL execution status | `ETL_STATUS` | `EXEC#{executionName}` |
+| Sign-in session | `SESSION#{sessionId}` | `SESSION` |
+| In-flight sign-in transaction | `OAUTHSTATE#{state}` | `STATE` |
 
 ### 5.2 Sort Key Normalization
 
-Use `normalize_sk_value()` from `shared/sk_normalizer.py` to produce DynamoDB-safe slugs:
+Use `normalize_sk_value()` from `layers/shared/shared/sk_normalizer.py` (imported as `shared.sk_normalizer`) to produce DynamoDB-safe slugs:
 - Lowercase → trim → replace special characters with hyphens → collapse hyphens → truncate at 128 chars.
 
 ### 5.3 Atomic Counters
@@ -309,9 +317,12 @@ Prompts with combined content > 4 KB are stored in S3 (`prompts-content/{request
 
 ### 6.3 Security
 
-- Cognito User Pool with SRP authentication
-- API Gateway with `CognitoAuthorizer`
-- Admin endpoints protected by `Admins` group membership check
+- AWS IAM Identity Center federated into the Cognito user pool over SAML 2.0 (`IdcSamlProvider`). The pool is the SAML service provider only: no password in use, no sign-up, no password reset, no user pool group, no Cognito administrative permission on the backend role.
+- `AuthFunction` is a backend-for-frontend: it runs the hosted-UI authorization code exchange server-side with the app client secret (`GenerateSecret: true`) and PKCE `S256`, and a single-use `state` consumed by a conditional `DeleteItem`. No Cognito token reaches the browser.
+- API Gateway's default authorizer is `SessionAuthorizerFunction`, a REQUEST Lambda authorizer over the `kca_session` cookie with `ReauthorizeEvery: 60`. Only `/api/auth/*` is unauthenticated; every business route is authorized. It denies rather than allowing with an empty context.
+- Admin endpoints are gated on `scope == "global"`, granted if and only if the caller is a member of the `AdminGroupId` Identity Store group. Unresolvable group membership degrades to `scope == "self"`, never to `global`. `backend/auth/scope.py` is the single place that maps a scope to a visibility decision — do not inline the comparison at a route.
+- The API is a second CloudFront origin behind the `/api/*` behaviour, so browser traffic is same-origin: the stack configures no CORS policy, and the CSP `connect-src` is `'self'`.
+- CSRF is a double-submit check: the script-readable `kca_csrf` cookie echoed in `X-CSRF-Token`, compared against the session record on every non-`GET`.
 - S3 buckets with `PublicAccessBlockConfiguration` enabled
 - CloudFront with OAC (Origin Access Control)
 - Least-privilege IAM policies (specific actions per resource)
@@ -371,8 +382,8 @@ Dynamic configuration via SSM Parameter Store:
 |---|---|---|
 | Python functions | snake_case | `handle_usage`, `_compute_summary` |
 | Python classes | PascalCase | `AnalyticsRepository`, `StructuredLogger` |
-| Python constants | UPPER_SNAKE_CASE | `MAX_BATCH_SIZE`, `CORS_HEADERS` |
-| Python private functions | `_` prefix | `_build_response`, `_extract_claims` |
+| Python constants | UPPER_SNAKE_CASE | `MAX_BATCH_SIZE`, `SESSION_TTL_SECONDS` |
+| Python private functions | `_` prefix | `_build_response`, `_extract_identity` |
 | React components | PascalCase | `SummaryCards`, `UsageTable`, `LanguageSwitcher` |
 | React hooks | camelCase with `use` prefix | `useAuth`, `useLastUpdated`, `useI18n` |
 | TypeScript interfaces | PascalCase | `UsageResponse`, `UserUsage`, `I18nContextValue` |
@@ -384,7 +395,7 @@ Dynamic configuration via SSM Parameter Store:
 ### 8.2 Dependencies
 
 - Backend/ETL: `boto3` only (provided by the Lambda runtime)
-- Frontend: Cloudscape, React, React Router, amazon-cognito-identity-js, `i18next`, `react-i18next`
+- Frontend: Cloudscape, React, React Router, `i18next`, `react-i18next`. `amazon-cognito-identity-js` was removed with the move to Identity Center federation — the browser runs no part of the auth flow, so it needs no auth SDK.
 - Dev: pytest, moto, hypothesis (Python); vitest, @testing-library/*, fast-check (TypeScript)
 - Keep dependencies minimal; prefer stdlib and the AWS SDK
 

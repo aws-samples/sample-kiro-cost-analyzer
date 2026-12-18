@@ -4,6 +4,77 @@
 
 ## Unreleased
 
+### Breaking — sign-in moves to IAM Identity Center (operator action required)
+
+**This release breaks every existing sign-in. Cognito-native accounts stop
+working and cannot be restored by configuration.** Access now derives from two
+things, both managed in AWS IAM Identity Center: being assigned to the KCA SAML
+application, and group membership. Nobody can sign in until an operator
+completes the steps in
+[Set up Identity Center sign-in](deploy.md#set-up-identity-center-sign-in).
+
+- **Federation** — IAM Identity Center federates into the Cognito user pool over
+  SAML 2.0 (`IdcSamlProvider`). Cognito is reduced to the SAML service provider:
+  no password, no sign-up, no password reset, no user pool group, and no
+  administrator-maintained attribute linking a KCA account to a Kiro identity.
+  See [why it is still in the stack](security.md#why-cognito-is-still-in-the-stack).
+- **Sessions** — `AuthFunction` serves `GET /api/auth/login`,
+  `GET /api/auth/callback` and `POST /api/auth/logout`. It exchanges the
+  authorization code server-side with the app client secret and issues an opaque
+  session in an `HttpOnly; Secure; SameSite=Lax` cookie named `kca_session`; no
+  Cognito token reaches the browser. Sign-out revokes the session server-side.
+  New `AnalyticsTable` item types `SESSION#{sessionId}` / `SESSION` (TTL 8 h)
+  and `OAUTHSTATE#{state}` / `STATE` (TTL 10 min).
+- **Authorization** — `CognitoAuthorizer` is replaced by
+  `SessionAuthorizerFunction`, a REQUEST Lambda authorizer over the cookie with
+  `ReauthorizeEvery: 60`. Administrator access is membership of the Identity
+  Store group named by `AdminGroupId`, surfaced as `scope: "global"`; everyone
+  else is `scope: "self"`.
+- **Identity** — the caller's `userId` **is** the Identity Center user UUID and
+  **is** the `USER#{userId}` partition key, so a first sign-in shows the user's
+  own data with no administrative linking step. It is resolved by confirming a
+  UUID-shaped SAML subject with `identitystore:DescribeUser`, or otherwise from
+  the email through `identitystore:ListUsers`, then cached in `UserNamesTable`
+  via its new `EmailIndex` GSI.
+- **Same-origin API** — API Gateway is now a second CloudFront origin behind the
+  `/api/*` behaviour, so the API shares the SPA's origin. The `Cors` block and
+  `ALLOWED_ORIGIN` are gone, and the CSP `connect-src` is `'self'`. Non-`GET`
+  requests carry a double-submit CSRF token (`kca_csrf` cookie echoed in
+  `X-CSRF-Token`).
+- **Removed** — `backend/handlers/users_handler.py`,
+  `custom_resources/admin_user_creator.py`, the routes `GET|POST /api/users`,
+  `PUT|DELETE /api/users/{userId}` and `GET /api/kiro-users`, and the
+  users-administration tab in the frontend. There is no local directory to
+  administer.
+- **Template parameters** — `AdminEmail` is **removed**. `SamlMetadataUrl`
+  (empty on the first deploy), `AppBaseUrl` (the public CloudFront URL, supplied
+  back to the stack to break a dependency cycle) and `AdminGroupId` (an Identity
+  Store group UUID) are new. `IdentityStoreId` is now required for sign-in, not
+  just name resolution.
+- **Operator action** — the SAML application **cannot be created by API**
+  (`sso-admin:CreateApplication` rejects the `custom-saml` provider) and
+  instance-scoped `sso-admin` operations are denied from a member account when
+  Identity Center lives elsewhere, so it is a console step in the Identity
+  Center account: deploy with `SamlMetadataUrl=""`, create and assign the
+  application against the `CognitoDomain` and `UserPoolId` outputs, find the
+  admin group id, then re-deploy with `SamlMetadataUrl` and `AdminGroupId` set.
+  Note that **nested groups are not supported for application assignment**.
+  Upgrading also replaces the user pool client (`GenerateSecret` flips to
+  `true`), so `UserPoolClientId` changes — the pool id does not, so the SAML
+  audience stays valid.
+- **Frontend** — `make deploy-frontend` now emits only `VITE_API_URL=/api`;
+  `amazon-cognito-identity-js` is removed; the sign-up, forgot-password,
+  reset-password and new-password pages are deleted and `LoginPage` is a single
+  button.
+- **Docs** — `README.md`, `docs/architecture.md`, `docs/security.md`,
+  `docs/deploy.md`, `frontend/README.md` and
+  `.kiro/steering/development-standards.md` updated. The architecture diagram
+  (`docs/architecture.png` and its `.drawio` source) still names Cognito as the
+  sign-in provider and is flagged as stale in both the README and
+  `docs/architecture.md`; re-exporting it is a manual draw.io step left to the
+  maintainer. Design and requirements:
+  [`.kiro/specs/idc-federated-authentication/`](../.kiro/specs/idc-federated-authentication/design.md).
+
 ## v3.11.1 — Security scan fixes and demo polish (2026-12-06)
 
 ### Security — Content Security Review scan fixes

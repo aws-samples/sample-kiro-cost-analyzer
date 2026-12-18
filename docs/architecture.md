@@ -7,6 +7,7 @@ This document describes the architecture of the Kiro Cost Analyzer sample: the h
 ## Contents
 
 - [High-level overview](#high-level-overview)
+- [Authentication and session flow](#authentication-and-session-flow)
 - [ETL pipeline](#etl-pipeline)
 - [Git-Kiro correlation agent](#git-kiro-correlation-agent)
 - [DynamoDB schema](#dynamodb-schema)
@@ -19,18 +20,90 @@ This document describes the architecture of the Kiro Cost Analyzer sample: the h
 
 ![Architecture diagram: users reach the frontend on Amazon CloudFront and Amazon S3 and sign in with Amazon Cognito; Amazon API Gateway, authorized by Cognito, calls the Backend API Lambda, which reads and writes Amazon DynamoDB, the S3 data bucket and SSM Parameter Store and invokes a Correlation Worker Lambda; the worker calls the Git-Kiro Correlation Agent on Amazon Bedrock AgentCore Runtime with Claude Sonnet 4.6, a GitHub Tool through AgentCore Gateway, a GitLab Tool over HTTPS and a Kiro Data Tool Lambda that queries DynamoDB; an EventBridge Scheduler starts the Step Functions ETL pipeline, which reads the Kiro source S3 bucket and runs ListFiles, a Distributed Map of Parse and Writer, RecordStatus, ListUncategorized, a Map of CategorizePrompt calling Bedrock Claude Haiku 4.5 with a guardrail, and ReconcileUsers against IAM Identity Center](architecture.png)
 
-**Stack:** AWS SAM · Python 3.13 · React 19 · TypeScript · Cloudscape · AWS Step Functions · Amazon DynamoDB · Amazon S3 · Amazon Cognito · AWS IAM Identity Center · Amazon Bedrock · Amazon Bedrock AgentCore.
+> **The diagram above is stale on one point: sign-in.** It still labels Amazon Cognito as the sign-in provider and shows Amazon API Gateway authorized by a Cognito authorizer, with the API as a separate public endpoint. The deployed stack signs users in through **AWS IAM Identity Center federated into Cognito over SAML 2.0**, authorizes requests with a **session-cookie Lambda authorizer** (`SessionAuthorizerFunction`), and serves API Gateway as a **second CloudFront origin** behind `/api/*` so the API is same-origin with the SPA. Re-exporting `architecture.png` from `architecture.drawio` is a manual draw.io step left to the maintainer; the `.drawio` source carries the same stale sign-in labels. The [Authentication and session flow](#authentication-and-session-flow) section below is authoritative.
+
+**Stack:** AWS SAM · Python 3.13 · React 19 · TypeScript · Cloudscape · AWS Step Functions · Amazon DynamoDB · Amazon S3 · AWS IAM Identity Center (SAML federation) · Amazon Cognito (SAML service provider) · Amazon CloudFront · Amazon Bedrock · Amazon Bedrock AgentCore.
 
 The system is composed of four runtime surfaces:
 
 | Surface | Technology | Responsibility |
 |---|---|---|
-| **Frontend SPA** | React 19, TypeScript, Cloudscape, `react-i18next` | Cognito-authenticated dashboard. Consumes the Backend API and renders metrics, tier optimization, engagement, and Git correlation. |
-| **Backend API** | AWS Lambda (Python 3.13), API Gateway REST, Cognito Authorizer | Stateless request/response. Reads from DynamoDB, writes feature-flag and threshold values to SSM, triggers ETL on demand, calls AgentCore for correlation. |
+| **Frontend SPA** | React 19, TypeScript, Cloudscape, `react-i18next` | Dashboard behind an Identity Center sign-in. Holds no credential: the session lives in an `HttpOnly` cookie and "who am I" is the answer to `GET /api/me`. Consumes the Backend API and renders metrics, tier optimization, engagement, and Git correlation. |
+| **Backend API** | AWS Lambda (Python 3.13), API Gateway REST, `SessionAuthorizerFunction` (REQUEST Lambda authorizer) | Stateless request/response. Re-derives the caller's scope from the authorizer context on every request. Reads from DynamoDB, writes feature-flag and threshold values to SSM, triggers ETL on demand, calls AgentCore for correlation. |
+| **Sign-in BFF** | AWS Lambda (Python 3.13), Amazon Cognito hosted UI, AWS IAM Identity Center | `AuthFunction` serves the three unauthenticated `/api/auth/*` routes: it builds the hosted-UI authorization URL, exchanges the authorization code server-side with the app client secret, resolves the caller's Identity Center user id and group membership, and issues the session cookie. |
 | **ETL pipeline** | AWS Step Functions Standard + Distributed Map Express, AWS Lambda, EventBridge Scheduler | Daily (or on-demand) ingestion of Kiro activity CSVs and prompt logs from S3 into DynamoDB. Runs a categorization phase backed by Bedrock and a reconcile pass against Identity Center. |
 | **Correlation agent** | Amazon Bedrock AgentCore, Claude Sonnet 4.6, MCP and direct-HTTPS tools | On-demand semantic correlation between a developer's Kiro prompts and their Git activity on GitHub and/or GitLab, selected per repository by that repository's configured provider. Result is cached in DynamoDB for 7 days. |
 
-All four sit inside a single AWS account by default, with an opt-in cross-account variant for the source S3 bucket and IAM Identity Center.
+All of them sit inside a single AWS account by default, with an opt-in cross-account variant for the source S3 bucket and IAM Identity Center.
+
+---
+
+## Authentication and session flow
+
+Identity Center is the only identity source. Cognito is the SAML service
+provider and holds no password, no group, and no directory of its own — see
+[Why Cognito is still in the stack](security.md#why-cognito-is-still-in-the-stack).
+
+The browser never holds a Cognito token. `AuthFunction` is a
+backend-for-frontend: the app client is confidential (`GenerateSecret: true`),
+so the code exchange has to happen server-side, and what the browser gets back
+is an opaque session id.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser (SPA)
+    participant CF as CloudFront
+    participant A as AuthFunction
+    participant D as AnalyticsTable
+    participant C as Cognito hosted UI
+    participant I as IAM Identity Center
+
+    B->>CF: GET /api/auth/login
+    CF->>A: (ApiOrigin behind /api/*)
+    A->>D: PutItem OAUTHSTATE#{state} (PKCE verifier, TTL 10 min)
+    A-->>B: 200 { authorizeUrl }
+    B->>C: /oauth2/authorize?identity_provider=IdcSaml&code_challenge=…
+    C->>I: SAML AuthnRequest
+    I-->>C: signed assertion -> /saml2/idpresponse
+    C-->>B: 302 /api/auth/callback?code&state
+    B->>CF: GET /api/auth/callback
+    CF->>A: (ApiOrigin behind /api/*)
+    A->>D: DeleteItem OAUTHSTATE#{state} (ConditionExpression)
+    A->>C: POST /oauth2/token (code, verifier, client secret)
+    C-->>A: id_token, access_token, refresh_token
+    A->>I: resolve Identity Center user id + group membership
+    A->>D: PutItem SESSION#{sessionId} (TTL 8 h)
+    A-->>B: 302 / + Set-Cookie kca_session (HttpOnly) + kca_csrf
+```
+
+The conditional `DeleteItem` before the token exchange is what makes `state`
+single-use: a replayed callback fails the condition and is rejected before any
+Cognito call.
+
+On every subsequent request CloudFront forwards the cookie to API Gateway,
+`SessionAuthorizerFunction` reads `SESSION#{sessionId}`, refreshes the stored
+group membership when it is stale, and returns `Allow` with
+`{userId, scope, groupIds, displayName}` or `Deny`.
+
+**The caller's `userId` is the Identity Center user UUID, and that is the same
+value as the `USER#{userId}` partition key** — there is no translation step at
+request time. Resolving it does not trust the format of the SAML subject, which
+AWS does not document: if the subject has the identity store UUID shape it is
+*confirmed* with `identitystore:DescribeUser` (a Cognito `sub` is a UUID too, so
+the shape alone proves nothing), and otherwise, or if that confirmation fails,
+it is resolved from the federated email through `identitystore:ListUsers`. The
+mapping is then cached in `UserNamesTable`, whose `EmailIndex` GSI keeps that
+lookup off a table scan. If neither path resolves, sign-in fails explicitly
+rather than issuing a session bound to a Cognito `sub`.
+
+Administrator access is membership of the Identity Store group named by the
+`AdminGroupId` parameter, surfaced as `scope: "global"`; every other caller is
+`scope: "self"`. `backend/auth/scope.py` is the single place that maps a scope
+to a data-visibility decision.
+
+Full design, rejected alternatives and correctness properties:
+[`.kiro/specs/idc-federated-authentication/`](../.kiro/specs/idc-federated-authentication/design.md).
 
 ---
 
@@ -214,6 +287,8 @@ The project uses a single-table design for analytics data, plus a small auxiliar
 | `GLOBAL` | `STATS#TIER#{tier}#{date}` | Breakdown by subscription tier | `totalCredits`, `overageCredits`, `totalMessages`, `totalConversations` |
 | `GLOBAL` | `STATS#CLIENT#{clientType}#{date}` | Breakdown by client type | `totalCredits`, `overageCredits`, `totalMessages`, `totalConversations` |
 | `ETL_STATUS` | `EXEC#{executionName}` | ETL execution status | `status`, `filesProcessed`, `recordsWritten`, `timestamp`, `executionArn` |
+| `SESSION#{sessionId}` | `SESSION` | Sign-in session — the authority behind the `kca_session` cookie | `userId`, `displayName`, `scope`, `groupIds` (SS, absent when the user is in no group), `csrfToken`, `createdAt`, `groupsResolvedAt`, `TTL` (8 h) |
+| `OAUTHSTATE#{state}` | `STATE` | In-flight sign-in transaction, consumed exactly once by a conditional delete | `codeVerifier`, `returnTo`, `createdAt`, `TTL` (10 min) |
 | `GITREPO#{repoId}` | `CONFIG` | Git repository configuration | `name`, `url`, `provider`, `ssmTokenPath`, `status`, `createdAt`, `createdBy`, `lastSyncAt`, `lastManualSyncAt` |
 | `GITREPO#{repoId}` | `SYNC#{date}` | Git sync run statistics | `commitsCount`, `prsCount`, `reviewsCount`, `duration`, `status` |
 
@@ -227,17 +302,19 @@ The project uses a single-table design for analytics data, plus a small auxiliar
 
 ### UserNamesTable
 
-A small auxiliary table populated by the **Parse** Lambda's `name_resolver` (cache write on first sight) and refreshed by the **ReconcileUsers** Lambda (status flip and timestamp refresh):
+A small auxiliary table populated by the **Parse** Lambda's `name_resolver` (cache write on first sight), refreshed by the **ReconcileUsers** Lambda (status flip and timestamp refresh), and also written at sign-in by `AuthFunction` when it resolves an Identity Center user id from a federated email address:
 
 | PK | Description | Key attributes |
 |---|---|---|
-| `userId` | One row per Kiro user that has ever generated activity | `displayName`, `userName`, `resolvedAt`, `status` (`ACTIVE` or `TOMBSTONED`), `tombstonedAt` (set when flipped to `TOMBSTONED`), `lastSeenInIdc` (last reconcile date that confirmed presence) |
+| `userId` | One row per Kiro user that has ever generated activity or signed in | `email`, `displayName`, `userName`, `resolvedAt`, `status` (`ACTIVE` or `TOMBSTONED`), `tombstonedAt` (set when flipped to `TOMBSTONED`), `lastSeenInIdc` (last reconcile date that confirmed presence) |
+
+**GSI:** `EmailIndex` (PK: `email`, Projection: `INCLUDE` with `displayName` and `userName`) — resolves a federated email address to an Identity Center user id at sign-in without scanning the table.
 
 Read paths default a missing `status` field to `ACTIVE` for backward compatibility with rows written before tombstoning. Tombstoned users stay in the table forever — the row preserves the `displayName` so historical analytics keep human-readable names. See `.kiro/specs/user-tombstoning/` for the full design.
 
 ### Sort-key normalization
 
-Distribution items use a normalized sort-key suffix produced by `normalize_sk_value()` from `shared/sk_normalizer.py`: lowercase → trim → replace special characters with hyphens → collapse hyphens → truncate at 128 chars. The original raw value is preserved in a `raw…` attribute (e.g., `rawModelId`) via `SET if_not_exists` so the dashboard can display the un-normalized form.
+Distribution items use a normalized sort-key suffix produced by `normalize_sk_value()` from `layers/shared/shared/sk_normalizer.py` (imported as `shared.sk_normalizer` through `SharedLayer`): lowercase → trim → replace special characters with hyphens → collapse hyphens → truncate at 128 chars. The original raw value is preserved in a `raw…` attribute (e.g., `rawModelId`) via `SET if_not_exists` so the dashboard can display the un-normalized form.
 
 ---
 
@@ -255,20 +332,22 @@ Distribution items use a normalized sort-key suffix produced by `normalize_sk_va
 │   └── repository/            #   analytics_writer (DynamoDB writes)
 ├── backend/                   # Backend API Lambda (Python)
 │   ├── handler.py             #   Router — API Gateway → handlers
-│   ├── handlers/              #   One handler per domain
+│   ├── session_authorizer.py  #   API Gateway REQUEST Lambda authorizer (session cookie)
+│   ├── auth/                  #   identity.py (IDC user id), scope.py, session.py
+│   ├── handlers/              #   One handler per domain (incl. auth_handler.py — the sign-in BFF)
 │   ├── repository/            #   Data access layer (DynamoDB)
 │   └── models/                #   Dataclasses for typing
-├── shared/                    # Code shared between backend and etl
-├── layers/                    # Lambda Layer (single SharedLayer with all cross-cutting code)
+├── layers/shared/shared/      # SharedLayer — code shared between backend and etl
+│                              #   (structured_logger, sk_normalizer, idc_ids, …)
 ├── frontend/                  # React SPA (Cloudscape)
 │   └── src/
-│       ├── pages/             #   Dashboard, UserDetail, Productivity, Admin, Login
+│       ├── pages/             #   Dashboard, User, AccountUsage, Productivity, Admin, Settings, GitSettings, Login
 │       ├── components/        #   Reusable UI components
 │       ├── i18n/              #   i18n runtime (provider, hook, formatters, resolver)
 │       ├── locales/           #   Translation catalogs (en.json, pt-BR.json)
 │       ├── theme/             #   Visual mode (light/dark)
-│       ├── auth/              #   Cognito SRP auth
-│       └── api/               #   HTTP client with JWT
+│       ├── auth/              #   AuthProvider — session state from GET /api/me, no stored credential
+│       └── api/               #   Same-origin HTTP client (cookie credentials + CSRF header)
 ├── custom_resources/          # CloudFormation Custom Resources
 ├── scripts/                   # Build-time scripts (check-locales.ts, etc.)
 └── tests/                     # Python tests (pytest + moto + hypothesis)
@@ -321,6 +400,21 @@ This section explains the choices that are likely to look surprising at first gl
 - *Direct Bedrock `InvokeModel`.* The backend would need to (a) pre-fetch all Git provider data and all Kiro data, (b) pre-format the prompt, and (c) parse the response. Larger prompt, brittle JSON formatting requirements, no tool-use loop.
 - *Periodic Pearson correlation in a scheduled Lambda.* Was the v2.x approach. Statistical correlation is fast and cheap but produces brittle results — Kiro prompts and Git commits do not co-occur on the same day for many real workflows. Semantic correlation produces actionable insights.
 
+### Why a session cookie and a Lambda authorizer, not the Cognito authorizer
+
+**Decision.** The browser holds an opaque session id in an `HttpOnly` cookie, and API Gateway gates requests with `SessionAuthorizerFunction` instead of a built-in Cognito authorizer.
+
+**Why.**
+- The app client is confidential (`GenerateSecret: true`), which a SPA cannot hold, so the authorization code exchange has to happen server-side regardless. Once there is a backend-for-frontend, handing the Cognito token back to the browser buys nothing.
+- A session whose authority is a DynamoDB record can be revoked. Sign-out deletes `SESSION#{sessionId}` and the next request fails within the authorizer's 60-second cache window; a JWT stays valid until it expires no matter what the server thinks.
+- An `HttpOnly` cookie is unreachable from page JavaScript, so an XSS defect cannot read the credential out of `localStorage` — there is nothing in `localStorage` to read.
+- Identity Center group membership is not in the Cognito token and never will be. The BFF resolves it from the identity store at sign-in and stores it on the session, so no route pays a directory call.
+
+**Rejected alternatives.**
+- *Keep `CognitoAuthorizer` and inject Identity Center groups with a pre-token-generation trigger.* Smaller diff, but it requires the browser to hold a Cognito JWT and cannot revoke a session before the token expires. It also makes the trigger a second place where identity is computed.
+- *Direct OAuth 2.0 against Identity Center, with no Cognito at all.* Specified in `.kiro/specs/idc-oauth-authentication/` and refuted by measurement: Identity Center rejects the `authorization_code` grant on a customer managed application. That spec is kept as a negative result.
+- *A hand-written SAML service provider in Lambda.* Removes Cognito entirely, but XML canonicalization, signature verification and replay defences are among the most defect-prone code in security engineering — not something to demonstrate bespoke in a published sample.
+
 ### Why Cloudscape
 
 **Decision.** The SPA uses Cloudscape Design System exclusively.
@@ -365,6 +459,6 @@ This section explains the choices that are likely to look surprising at first gl
 
 **Why.**
 - The original deployment target was a São Paulo–based team and `sa-east-1` is closer for that workload.
-- All services used by the sample (Bedrock Claude Haiku 4.5 / Sonnet 4.6, AgentCore, Cognito SRP, Step Functions Distributed Map, EventBridge Scheduler) are available in `sa-east-1` at the time of this writing.
+- All services used by the sample (Bedrock Claude Haiku 4.5 / Sonnet 4.6, AgentCore, Cognito user pools with SAML federation, Step Functions Distributed Map, EventBridge Scheduler) are available in `sa-east-1` at the time of this writing.
 
 **To deploy elsewhere.** Override `region` and verify each Bedrock model is available there. See [docs/deploy.md](deploy.md#region-and-model-availability).
