@@ -1,117 +1,78 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useSearchParams } from 'react-router';
+import Alert from '@cloudscape-design/components/alert';
 import Box from '@cloudscape-design/components/box';
 import Button from '@cloudscape-design/components/button';
 import Container from '@cloudscape-design/components/container';
-import Form from '@cloudscape-design/components/form';
-import FormField from '@cloudscape-design/components/form-field';
 import Header from '@cloudscape-design/components/header';
-import Input from '@cloudscape-design/components/input';
-import Link from '@cloudscape-design/components/link';
 import SpaceBetween from '@cloudscape-design/components/space-between';
-import Alert from '@cloudscape-design/components/alert';
 import { useAuth } from '../auth/useAuth';
 import { useI18n } from '../i18n/useI18n';
 import logo from '../assets/logo.png';
 
+/**
+ * Stable slug the auth backend appends to the sign-in redirect when the
+ * caller authenticated against the IdP but is not entitled to this
+ * application. Every other slug is a transient failure the user may retry.
+ */
+const NOT_AUTHORIZED_ERROR = 'not_authorized';
+
 export default function LoginPage() {
   const { login } = useAuth();
   const { t } = useI18n();
-  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<string | null>(null);
 
-  const handleSubmit = async () => {
-    setError(null);
+  // A failed callback bounces back here with `?error=<slug>`. The slug is a
+  // machine code; the prose comes from the catalog.
+  const callbackError = searchParams.get('error');
+  const errorMessage =
+    requestError ??
+    (callbackError === NOT_AUTHORIZED_ERROR
+      ? t('login.error.notAuthorized')
+      : callbackError
+        ? t('login.error.retry')
+        : null);
+
+  const handleSignIn = async () => {
+    setRequestError(null);
     setLoading(true);
     try {
-      await login(email, password);
-    } catch (err: unknown) {
-      const errorName = (err as { name?: string })?.name ?? '';
-      switch (errorName) {
-        case 'NotAuthorizedException':
-        case 'UserNotFoundException':
-          setError(t('login.error.invalidCredentials'));
-          break;
-        case 'UserNotConfirmedException':
-          setError(t('login.error.notConfirmed'));
-          break;
-        case 'LimitExceededException':
-          setError(t('common.error.limitExceeded'));
-          break;
-        default:
-          setError(t('common.error.connection'));
-          break;
-      }
-    } finally {
+      await login();
+      // On success the browser navigates away to the IdP; keep the button
+      // busy until it does.
+    } catch {
+      setRequestError(t('login.error.retry'));
       setLoading(false);
     }
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--color-background-layout-main)' }}>
-      <div style={{ maxWidth: 480, width: '100%' }}>
-        <div style={{ textAlign: 'center', marginBottom: 32 }}>
-          <img
-            src={logo}
-            alt={t('brand.logoAlt')}
-            style={{ maxWidth: '100%', maxHeight: 180, height: 'auto', objectFit: 'contain', marginBottom: 16 }}
-            onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-          />
-          <Box variant="h1" textAlign="center">{t('brand.productName')}</Box>
-          <Box variant="p" color="text-body-secondary" textAlign="center">
-            {t('login.tagline')}
-          </Box>
-        </div>
-        <Container header={<Header variant="h1">{t('login.title')}</Header>}>
-          <Form
-            actions={
-              <SpaceBetween direction="horizontal" size="xs">
-                <Button variant="primary" loading={loading} onClick={handleSubmit}>
-                  {t('login.submit')}
-                </Button>
-              </SpaceBetween>
-            }
-          >
-            <SpaceBetween size="l">
-              {error && <Alert type="error">{error}</Alert>}
-
-              <FormField label={t('login.email')}>
-                <Input
-                  type="email"
-                  value={email}
-                  onChange={({ detail }) => {
-                    setEmail(detail.value);
-                    setError(null);
-                  }}
-                  placeholder={t('login.emailPlaceholder')}
-                />
-              </FormField>
-
-              <FormField label={t('login.password')}>
-                <Input
-                  type="password"
-                  value={password}
-                  onChange={({ detail }) => {
-                    setPassword(detail.value);
-                    setError(null);
-                  }}
-                  placeholder={t('login.passwordPlaceholder')}
-                />
-              </FormField>
-
-              <SpaceBetween size="xs">
-                <Box textAlign="center">
-                  <Link onFollow={() => navigate('/forgot-password')}>{t('login.forgotPassword')}</Link>
-                </Box>
-              </SpaceBetween>
-            </SpaceBetween>
-          </Form>
+    <Box padding={{ top: 'xxxl' }} textAlign="center">
+      <SpaceBetween size="l" alignItems="center">
+        <img
+          src={logo}
+          alt={t('brand.logoAlt')}
+          style={{ maxHeight: 180, maxWidth: '100%', objectFit: 'contain' }}
+          onError={(e) => {
+            (e.target as HTMLImageElement).style.display = 'none';
+          }}
+        />
+        <Box variant="h1">{t('brand.productName')}</Box>
+        <Box variant="p" color="text-body-secondary">
+          {t('login.tagline')}
+        </Box>
+        <Container header={<Header variant="h2">{t('login.title')}</Header>}>
+          <SpaceBetween size="l">
+            {errorMessage && <Alert type="error">{errorMessage}</Alert>}
+            <Button variant="primary" loading={loading} onClick={handleSignIn}>
+              {t('login.submit')}
+            </Button>
+          </SpaceBetween>
         </Container>
-      </div>
-    </div>
+      </SpaceBetween>
+    </Box>
   );
 }

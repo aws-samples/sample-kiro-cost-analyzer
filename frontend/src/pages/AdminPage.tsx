@@ -6,10 +6,9 @@ import Tabs from '@cloudscape-design/components/tabs';
 import Alert from '@cloudscape-design/components/alert';
 import { useAuth } from '../auth/useAuth';
 import { useI18n } from '../i18n/useI18n';
-import UsersPage from './UsersPage';
 import SettingsPage from './SettingsPage';
 import GitSettingsPage from './GitSettingsPage';
-const TAB_IDS = ['users', 'settings', 'git'] as const;
+const TAB_IDS = ['settings', 'git'] as const;
 type TabId = typeof TAB_IDS[number];
 
 function isValidTab(id: string): id is TabId {
@@ -21,9 +20,9 @@ export default function AdminPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
-  const isAdmin = user?.groups?.includes('Admins') ?? false;
+  const isAdmin = user?.scope === 'global';
 
-  // Derive active tab from ?tab= query param, default to 'users'
+  // Derive active tab from ?tab= query param, default to 'settings'
   const params = new URLSearchParams(location.search);
   const tabParam = params.get('tab') ?? '';
   const activeTab: TabId = isValidTab(tabParam) ? tabParam : 'settings';
@@ -57,11 +56,6 @@ export default function AdminPage() {
             id: 'settings',
             label: t('admin.tabs.settings'),
             content: <SettingsPage />,
-          },
-          {
-            id: 'users',
-            label: t('admin.tabs.users'),
-            content: <UsersPage />,
           },
           {
             id: 'git',

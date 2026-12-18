@@ -1,363 +1,145 @@
-import { createContext, useEffect, useState, useCallback, type ReactNode } from 'react';
-import {
-  CognitoUserPool,
-  CognitoUser,
-  AuthenticationDetails,
-  CognitoUserSession,
-  CognitoRefreshToken,
-} from 'amazon-cognito-identity-js';
+/**
+ * Authentication context for the IAM Identity Center federated session.
+ *
+ * The browser never holds a token. Sign-in is a server-side (BFF) OAuth
+ * code exchange that ends with an opaque, `HttpOnly` session cookie, so the
+ * SPA's whole notion of "who am I" is the answer to `GET /api/me`.
+ *
+ * `scope` is the authorization carrier: `"global"` for callers in the
+ * administrator group of the identity store, `"self"` for everyone else.
+ */
+
+import { createContext, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { get, post } from '../api/client';
+
+/** Authorization breadth the backend resolved for the current session. */
+export type AuthScope = 'global' | 'self';
 
 export interface AuthUser {
-  sub: string;
-  email: string;
+  /** IAM Identity Center user UUID — the only identity the app knows. */
+  userId: string;
+  displayName: string;
+  scope: AuthScope;
+  /** Identity store group ids the user belongs to. */
   groups: string[];
-  [key: string]: unknown;
 }
 
 export interface AuthContextValue {
   isAuthenticated: boolean;
   user: AuthUser | null;
-  idToken: string | null;
   loading: boolean;
-  newPasswordRequired: boolean;
-  newPasswordEmail: string | null;
-  login: (email: string, password: string) => Promise<void>;
-  completeNewPassword: (newPassword: string) => Promise<void>;
-  signup: (email: string, password: string) => Promise<void>;
-  confirmSignup: (email: string, code: string) => Promise<void>;
-  forgotPassword: (email: string) => Promise<void>;
-  resetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
-  logout: () => void;
+  /** Start the federated sign-in, optionally returning to `returnTo`. */
+  login: (returnTo?: string) => Promise<void>;
+  /** End the session server-side, then leave through the IdP logout. */
+  logout: () => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
 
-const USER_POOL_ID = import.meta.env.VITE_COGNITO_USER_POOL_ID as string;
-const CLIENT_ID = import.meta.env.VITE_COGNITO_CLIENT_ID as string;
+/**
+ * Token keys written by the superseded Cognito-native sign-in. Nothing
+ * reads them any more; they are cleared once on boot so a browser that
+ * used the old build does not keep credentials at rest.
+ */
+const LEGACY_TOKEN_KEYS = [
+  'kiro_id_token',
+  'kiro_access_token',
+  'kiro_refresh_token',
+  'kiro_token_expiry',
+] as const;
 
-const userPool = new CognitoUserPool({
-  UserPoolId: USER_POOL_ID,
-  ClientId: CLIENT_ID,
-});
-
-const TOKEN_KEYS = {
-  idToken: 'kiro_id_token',
-  accessToken: 'kiro_access_token',
-  refreshToken: 'kiro_refresh_token',
-  expiry: 'kiro_token_expiry',
-} as const;
-
-export function decodeJwtPayload(token: string): Record<string, unknown> {
-  const payload = token.split('.')[1];
-  const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
-  const json = decodeURIComponent(
-    atob(base64)
-      .split('')
-      .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-      .join('')
-  );
-  return JSON.parse(json);
-}
-
-export function parseUser(idToken: string): AuthUser {
-  const claims = decodeJwtPayload(idToken);
-  return {
-    sub: claims.sub as string,
-    email: (claims.email as string) ?? '',
-    groups: (claims['cognito:groups'] as string[]) ?? [],
-    ...claims,
-  };
-}
-
-function isTokenExpired(): boolean {
-  const expiry = localStorage.getItem(TOKEN_KEYS.expiry);
-  if (!expiry) return true;
-  return Date.now() > Number(expiry);
-}
-
-function storeTokens(session: CognitoUserSession) {
-  const idToken = session.getIdToken().getJwtToken();
-  const accessToken = session.getAccessToken().getJwtToken();
-  const refreshToken = session.getRefreshToken().getToken();
-  const expiresIn = session.getIdToken().getExpiration() - Math.floor(Date.now() / 1000);
-
-  localStorage.setItem(TOKEN_KEYS.idToken, idToken);
-  localStorage.setItem(TOKEN_KEYS.accessToken, accessToken);
-  localStorage.setItem(TOKEN_KEYS.refreshToken, refreshToken);
-  localStorage.setItem(TOKEN_KEYS.expiry, String(Date.now() + expiresIn * 1000));
-}
-
-function clearTokens() {
-  localStorage.removeItem(TOKEN_KEYS.idToken);
-  localStorage.removeItem(TOKEN_KEYS.accessToken);
-  localStorage.removeItem(TOKEN_KEYS.refreshToken);
-  localStorage.removeItem(TOKEN_KEYS.expiry);
+function clearLegacyTokens(): void {
+  try {
+    for (const key of LEGACY_TOKEN_KEYS) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage may be unavailable (private mode, hardened test runners).
+    // Nothing reads these keys, so failing to clear them is not fatal.
+  }
 }
 
 /**
- * Detect external storage manipulation (e.g., another tab injecting tokens).
- * If a token key is modified externally and doesn't match a valid JWT structure,
- * clear all tokens as a precaution.
+ * Read the current session.
+ *
+ * Deliberately a bare `fetch` rather than the shared API client: the client
+ * redirects to the sign-in route on `401`, and `401` is the expected,
+ * non-exceptional answer here for a signed-out visitor.
  */
-function setupStorageGuard(onTamper: () => void) {
-  window.addEventListener('storage', (event) => {
-    if (event.key && Object.values(TOKEN_KEYS).includes(event.key as typeof TOKEN_KEYS[keyof typeof TOKEN_KEYS])) {
-      // If token was set from another context (XSS in another tab), force logout
-      if (event.key === TOKEN_KEYS.idToken && event.newValue) {
-        const parts = event.newValue.split('.');
-        if (parts.length !== 3) {
-          clearTokens();
-          onTamper();
-        }
-      }
-    }
+async function fetchCurrentUser(): Promise<AuthUser | null> {
+  const res = await fetch('/api/me', {
+    method: 'GET',
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
   });
-}
-
-function getCognitoUser(email: string): CognitoUser {
-  return new CognitoUser({
-    Username: email,
-    Pool: userPool,
-  });
-}
-
-function refreshSession(cognitoUser: CognitoUser, refreshToken: string): Promise<CognitoUserSession> {
-  return new Promise((resolve, reject) => {
-    const token = new CognitoRefreshToken({ RefreshToken: refreshToken });
-    cognitoUser.refreshSession(token, (err, session) => {
-      if (err) {
-        reject(err);
-      } else {
-        resolve(session as CognitoUserSession);
-      }
-    });
-  });
+  if (res.status === 401) {
+    return null;
+  }
+  if (!res.ok) {
+    throw new Error(`GET /api/me failed with status ${res.status}`);
+  }
+  const body = (await res.json()) as Partial<AuthUser>;
+  return {
+    userId: body.userId ?? '',
+    displayName: body.displayName ?? '',
+    scope: body.scope === 'global' ? 'global' : 'self',
+    groups: Array.isArray(body.groups) ? body.groups : [],
+  };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [idToken, setIdToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [newPasswordRequired, setNewPasswordRequired] = useState(false);
-  const [newPasswordEmail, setNewPasswordEmail] = useState<string | null>(null);
-  const [pendingCognitoUser, setPendingCognitoUser] = useState<CognitoUser | null>(null);
-  const [pendingUserAttributes, setPendingUserAttributes] = useState<Record<string, string>>({});
 
-  const login = useCallback(async (email: string, password: string): Promise<void> => {
-    const cognitoUser = getCognitoUser(email);
-    const authDetails = new AuthenticationDetails({
-      Username: email,
-      Password: password,
-    });
-
-    return new Promise<void>((resolve, reject) => {
-      cognitoUser.authenticateUser(authDetails, {
-        onSuccess: (session: CognitoUserSession) => {
-          storeTokens(session);
-          const token = session.getIdToken().getJwtToken();
-          setIdToken(token);
-          setUser(parseUser(token));
-          setNewPasswordRequired(false);
-          setNewPasswordEmail(null);
-          resolve();
-        },
-        onFailure: (err: Error) => {
-          reject(err);
-        },
-        newPasswordRequired: (userAttributes: Record<string, string>) => {
-          // Remove non-writable attributes that Cognito returns
-          delete userAttributes.email_verified;
-          delete userAttributes.email;
-          setPendingCognitoUser(cognitoUser);
-          setPendingUserAttributes(userAttributes);
-          setNewPasswordRequired(true);
-          setNewPasswordEmail(email);
-          resolve();
-        },
-      });
-    });
+  const login = useCallback(async (returnTo?: string): Promise<void> => {
+    const params = returnTo ? { returnTo } : undefined;
+    const { authorizeUrl } = await get<{ authorizeUrl: string }>('/api/auth/login', params);
+    window.location.assign(authorizeUrl);
   }, []);
 
-  const completeNewPassword = useCallback(async (newPassword: string): Promise<void> => {
-    if (!pendingCognitoUser) {
-      throw new Error('No pending password change');
-    }
-    return new Promise<void>((resolve, reject) => {
-      pendingCognitoUser.completeNewPasswordChallenge(newPassword, pendingUserAttributes, {
-        onSuccess: (session: CognitoUserSession) => {
-          storeTokens(session);
-          const token = session.getIdToken().getJwtToken();
-          setIdToken(token);
-          setUser(parseUser(token));
-          setNewPasswordRequired(false);
-          setNewPasswordEmail(null);
-          setPendingCognitoUser(null);
-          setPendingUserAttributes({});
-          resolve();
-        },
-        onFailure: (err: Error) => {
-          reject(err);
-        },
-      });
-    });
-  }, [pendingCognitoUser, pendingUserAttributes]);
-
-  const signup = useCallback(async (email: string, password: string): Promise<void> => {
-    return new Promise<void>((resolve, reject) => {
-      userPool.signUp(email, password, [], [], (err) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve();
-        }
-      });
-    });
-  }, []);
-
-  const confirmSignup = useCallback(async (email: string, code: string): Promise<void> => {
-    const cognitoUser = getCognitoUser(email);
-    return new Promise<void>((resolve, reject) => {
-      cognitoUser.confirmRegistration(code, true, (err) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve();
-        }
-      });
-    });
-  }, []);
-
-  const forgotPassword = useCallback(async (email: string): Promise<void> => {
-    const cognitoUser = getCognitoUser(email);
-    return new Promise<void>((resolve, reject) => {
-      cognitoUser.forgotPassword({
-        onSuccess: () => {
-          resolve();
-        },
-        onFailure: (err: Error) => {
-          reject(err);
-        },
-      });
-    });
-  }, []);
-
-  const resetPassword = useCallback(async (email: string, code: string, newPassword: string): Promise<void> => {
-    const cognitoUser = getCognitoUser(email);
-    return new Promise<void>((resolve, reject) => {
-      cognitoUser.confirmPassword(code, newPassword, {
-        onSuccess: () => {
-          resolve();
-        },
-        onFailure: (err: Error) => {
-          reject(err);
-        },
-      });
-    });
-  }, []);
-
-  const logout = useCallback(() => {
-    // Invalidate all refresh tokens server-side (GlobalSignOut)
-    const accessToken = localStorage.getItem(TOKEN_KEYS.accessToken);
-    if (accessToken) {
-      // Best-effort: revoke tokens server-side before clearing locally.
-      // Uses the Cognito GlobalSignOut API directly with the access token.
-      const region = (import.meta.env.VITE_COGNITO_USER_POOL_ID as string || '').split('_')[0];
-      if (region) {
-        fetch(`https://cognito-idp.${region}.amazonaws.com/`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-amz-json-1.1',
-            'X-Amz-Target': 'AWSCognitoIdentityProviderService.GlobalSignOut',
-          },
-          body: JSON.stringify({ AccessToken: accessToken }),
-        }).catch(() => { /* best-effort */ });
-      }
-    }
-    clearTokens();
+  const logout = useCallback(async (): Promise<void> => {
+    const { logoutUrl } = await post<{ logoutUrl: string }>('/api/auth/logout');
     setUser(null);
-    setIdToken(null);
+    window.location.assign(logoutUrl);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
 
-    // Guard against external token manipulation
-    setupStorageGuard(() => {
-      if (!cancelled) {
-        setUser(null);
-        setIdToken(null);
-      }
-    });
+    clearLegacyTokens();
 
     async function init() {
-      const storedIdToken = localStorage.getItem(TOKEN_KEYS.idToken);
-      const storedRefreshToken = localStorage.getItem(TOKEN_KEYS.refreshToken);
-
-      if (!storedIdToken) {
-        setLoading(false);
-        return;
-      }
-
-      if (!isTokenExpired()) {
-        // Tokens are still valid — restore session
+      try {
+        const currentUser = await fetchCurrentUser();
         if (!cancelled) {
-          setIdToken(storedIdToken);
-          setUser(parseUser(storedIdToken));
+          setUser(currentUser);
+        }
+      } catch {
+        // Treat an unreachable or failing /api/me as signed out; the login
+        // route is always renderable.
+        if (!cancelled) {
+          setUser(null);
+        }
+      } finally {
+        if (!cancelled) {
           setLoading(false);
         }
-        return;
-      }
-
-      // Token is expired — try to refresh
-      if (storedRefreshToken) {
-        try {
-          const claims = decodeJwtPayload(storedIdToken);
-          const email = claims.email as string;
-          if (email) {
-            const cognitoUser = getCognitoUser(email);
-            const session = await refreshSession(cognitoUser, storedRefreshToken);
-            if (!cancelled) {
-              storeTokens(session);
-              const newToken = session.getIdToken().getJwtToken();
-              setIdToken(newToken);
-              setUser(parseUser(newToken));
-            }
-          } else {
-            clearTokens();
-          }
-        } catch {
-          clearTokens();
-        }
-      } else {
-        clearTokens();
-      }
-
-      if (!cancelled) {
-        setLoading(false);
       }
     }
 
     init();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
-
-  const isAuthenticated = user !== null && !isTokenExpired();
 
   return (
     <AuthContext.Provider
       value={{
-        isAuthenticated,
+        isAuthenticated: user !== null,
         user,
-        idToken,
         loading,
-        newPasswordRequired,
-        newPasswordEmail,
         login,
-        completeNewPassword,
-        signup,
-        confirmSignup,
-        forgotPassword,
-        resetPassword,
         logout,
       }}
     >

@@ -23,8 +23,9 @@
  * The harness mirrors `pages/ptBrSnapshots.test.tsx`: `I18nProvider` +
  * stubbed `AuthContext` + `SplitPanelProvider` + `MemoryRouter`. `fetch`
  * is stubbed globally so `api/client.ts` resolves deterministically, and
- * a minimal in-memory `localStorage` shim is installed (the
- * `NODE_OPTIONS=--no-webstorage` test flag strips the real one).
+ * a minimal in-memory `localStorage` shim is installed for the i18n
+ * persistence layer (the `NODE_OPTIONS=--no-webstorage` test flag strips
+ * the real one).
  *
  * Validates Requirements 11.2, 11.8, 11.9 (Identity Store role ARN) and
  * 1.2, 1.3, 1.4, 2.3, 2.4, 2.5, 2.6 (read-only bucket/prompts containers).
@@ -43,26 +44,19 @@ import { SplitPanelProvider } from '../../hooks/useSplitPanel';
 import SettingsPage, { displayValue } from '../SettingsPage';
 
 const ADMIN_USER: AuthUser = {
-  sub: 'test-admin-sub',
-  email: 'admin@example.com',
-  groups: ['Admins'],
+  userId: '53ecfaaa-80a1-7073-9432-e0d2acdbd172',
+  displayName: 'Admin Example',
+  scope: 'global',
+  groups: ['admin-group-id'],
 };
 
 function makeAuthValue(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
   return {
     isAuthenticated: true,
     user: ADMIN_USER,
-    idToken: 'test-token',
     loading: false,
-    newPasswordRequired: false,
-    newPasswordEmail: null,
     login: vi.fn().mockResolvedValue(undefined),
-    completeNewPassword: vi.fn().mockResolvedValue(undefined),
-    signup: vi.fn().mockResolvedValue(undefined),
-    confirmSignup: vi.fn().mockResolvedValue(undefined),
-    forgotPassword: vi.fn().mockResolvedValue(undefined),
-    resetPassword: vi.fn().mockResolvedValue(undefined),
-    logout: vi.fn(),
+    logout: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -182,11 +176,11 @@ describe('SettingsPage — Identity Store role ARN (Req 11.2, 11.8, 11.9)', () =
   const memoryStore = new Map<string, string>();
 
   beforeAll(() => {
-    // Install an in-memory localStorage so `api/client.ts` can read the
-    // placeholder auth token. The `--no-webstorage` test flag strips the
-    // real localStorage; without this shim every fetch path crashes.
+    // Install an in-memory localStorage for the i18n persistence layer. The
+    // `--no-webstorage` test flag strips the real localStorage; without this
+    // shim every locale read crashes. No auth token is seeded — the session
+    // is an HttpOnly cookie the SPA never reads.
     memoryStore.clear();
-    memoryStore.set('kiro_id_token', 'test-token');
     vi.stubGlobal('localStorage', {
       getItem: (k: string) => memoryStore.get(k) ?? null,
       setItem: (k: string, v: string) => {
@@ -501,7 +495,6 @@ describe('SettingsPage — read-only Source Bucket / Prompts Configuration conta
 
   beforeAll(() => {
     memoryStore.clear();
-    memoryStore.set('kiro_id_token', 'test-token');
     vi.stubGlobal('localStorage', {
       getItem: (k: string) => memoryStore.get(k) ?? null,
       setItem: (k: string, v: string) => {

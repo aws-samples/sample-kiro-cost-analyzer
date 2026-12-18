@@ -99,7 +99,7 @@ export default function UserPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { t, formatDateTime, formatNumber, locale } = useI18n();
   const { user } = useAuth();
-  const isAdmin = user?.groups?.includes('Admins') ?? false;
+  const isAdmin = user?.scope === 'global';
   const { setSplitPanelContent, setSplitPanelOpen, closeSplitPanel } = useSplitPanel();
 
   const activeTab = searchParams.get('tab') || 'productivity';

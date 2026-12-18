@@ -7,9 +7,8 @@
  * `fetch` so API calls resolve with sensible defaults, and snapshots the
  * visible translated text content (not the full DOM).
  *
- * Scope: `LoginPage`, `ForgotPasswordPage`, `ResetPasswordPage`,
- * `NewPasswordPage`, `SignupPage` (unauthenticated flows — no network), plus
- * `UsersPage`, `SettingsPage` with simple empty-response
+ * Scope: `LoginPage` (unauthenticated flow — no network) plus
+ * `SettingsPage` with simple empty-response
  * fetch mocks. `DashboardPage`, `AccountUsagePage`, and `UserDetailPage`
  * depend on multiple interacting endpoints and formatter output that changes
  * with time; they are covered by their own component-level tests and by the
@@ -27,34 +26,22 @@ import { i18n } from '../i18n/index';
 import { AuthContext, type AuthContextValue, type AuthUser } from '../auth/AuthProvider';
 import { SplitPanelProvider } from '../hooks/useSplitPanel';
 import LoginPage from './LoginPage';
-import ForgotPasswordPage from './ForgotPasswordPage';
-import ResetPasswordPage from './ResetPasswordPage';
-import NewPasswordPage from './NewPasswordPage';
-import SignupPage from './SignupPage';
-import UsersPage from './UsersPage';
 import SettingsPage from './SettingsPage';
 
 const ADMIN_USER: AuthUser = {
-  sub: 'test-admin-sub',
-  email: 'admin@example.com',
-  groups: ['Admins'],
+  userId: '53ecfaaa-80a1-7073-9432-e0d2acdbd172',
+  displayName: 'Admin Example',
+  scope: 'global',
+  groups: ['admin-group-id'],
 };
 
 function makeAuthValue(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
   return {
     isAuthenticated: true,
     user: ADMIN_USER,
-    idToken: 'test-token',
     loading: false,
-    newPasswordRequired: false,
-    newPasswordEmail: null,
     login: vi.fn().mockResolvedValue(undefined),
-    completeNewPassword: vi.fn().mockResolvedValue(undefined),
-    signup: vi.fn().mockResolvedValue(undefined),
-    confirmSignup: vi.fn().mockResolvedValue(undefined),
-    forgotPassword: vi.fn().mockResolvedValue(undefined),
-    resetPassword: vi.fn().mockResolvedValue(undefined),
-    logout: vi.fn(),
+    logout: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -101,9 +88,7 @@ async function emptyFetchResponse(path: string): Promise<Response> {
   // scoped to the static translated text.
   const url = typeof path === 'string' ? path : String(path);
   let body: unknown = {};
-  if (url.includes('/api/users')) {
-    body = { users: [] };
-  } else if (url.includes('/api/config/schedule')) {
+  if (url.includes('/api/config/schedule')) {
     body = { expression: null, enabled: false, humanReadable: '', error: true };
   } else if (url.includes('/api/config')) {
     body = {
@@ -123,10 +108,11 @@ async function emptyFetchResponse(path: string): Promise<Response> {
 
 describe('pt-BR snapshot regression', () => {
   beforeAll(async () => {
-    // Some of the pages call `localStorage.getItem` via `api/client.ts` to
-    // read the auth token. The `--no-webstorage` test flag strips
-    // localStorage entirely, so we shim a minimal in-memory implementation
-    // for the duration of this suite.
+    // The i18n persistence layer reads and writes `localStorage`. The
+    // `--no-webstorage` test flag strips localStorage entirely, so we shim
+    // a minimal in-memory implementation for the duration of this suite.
+    // No auth token is seeded: the session is an HttpOnly cookie now, and
+    // nothing in the SPA stores credentials.
     const memoryStore = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (k: string) => memoryStore.get(k) ?? null,
@@ -165,64 +151,6 @@ describe('pt-BR snapshot regression', () => {
         <LoginPage />
       </Harness>,
     );
-    await act(async () => { await Promise.resolve(); });
-    expect(extractVisibleText(container)).toMatchSnapshot();
-  });
-
-  it('ForgotPasswordPage renders translated pt-BR text', async () => {
-    const { container } = render(
-      <Harness authValue={makeAuthValue({ isAuthenticated: false, user: null })}>
-        <ForgotPasswordPage />
-      </Harness>,
-    );
-    await act(async () => { await Promise.resolve(); });
-    expect(extractVisibleText(container)).toMatchSnapshot();
-  });
-
-  it('ResetPasswordPage renders translated pt-BR text', async () => {
-    const { container } = render(
-      <Harness authValue={makeAuthValue({ isAuthenticated: false, user: null })}>
-        <ResetPasswordPage />
-      </Harness>,
-    );
-    await act(async () => { await Promise.resolve(); });
-    expect(extractVisibleText(container)).toMatchSnapshot();
-  });
-
-  it('NewPasswordPage renders translated pt-BR text', async () => {
-    const { container } = render(
-      <Harness
-        authValue={makeAuthValue({
-          isAuthenticated: false,
-          user: null,
-          newPasswordRequired: true,
-          newPasswordEmail: 'admin@example.com',
-        })}
-      >
-        <NewPasswordPage />
-      </Harness>,
-    );
-    await act(async () => { await Promise.resolve(); });
-    expect(extractVisibleText(container)).toMatchSnapshot();
-  });
-
-  it('SignupPage renders translated pt-BR text', async () => {
-    const { container } = render(
-      <Harness authValue={makeAuthValue({ isAuthenticated: false, user: null })}>
-        <SignupPage />
-      </Harness>,
-    );
-    await act(async () => { await Promise.resolve(); });
-    expect(extractVisibleText(container)).toMatchSnapshot();
-  });
-
-  it('UsersPage renders translated pt-BR text', async () => {
-    const { container } = render(
-      <Harness>
-        <UsersPage />
-      </Harness>,
-    );
-    await act(async () => { await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });
     expect(extractVisibleText(container)).toMatchSnapshot();
   });

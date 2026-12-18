@@ -60,7 +60,7 @@ function etlStatusType(status: string): 'success' | 'error' | 'warning' | 'info'
 export default function SettingsPage() {
   const { t, formatDateTime } = useI18n();
   const { user } = useAuth();
-  const isAdmin = user?.groups?.includes('Admins') ?? false;
+  const isAdmin = user?.scope === 'global';
 
   const formatDateTimeValue = (value: string | null): string => {
     if (!value) return '—';

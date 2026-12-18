@@ -38,7 +38,7 @@ import type {
 export default function GitSettingsPage() {
   const { user } = useAuth();
   const { t, formatDateTime } = useI18n();
-  const isAdmin = user?.groups?.includes('Admins') ?? false;
+  const isAdmin = user?.scope === 'global';
 
   const [repos, setRepos] = useState<GitRepository[]>([]);
   const [reposLoading, setReposLoading] = useState(false);

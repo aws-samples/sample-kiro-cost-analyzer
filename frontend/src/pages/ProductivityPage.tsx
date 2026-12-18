@@ -22,20 +22,14 @@ export default function ProductivityPage() {
   const [users, setUsers] = useState<UserUsage[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
 
-  const isAdmin = user?.groups?.includes('Admins') ?? false;
+  const isAdmin = user?.scope === 'global';
 
   useEffect(() => {
-    // Non-admins: redirect directly to their own productivity tab
-    if (!isAdmin && user?.sub) {
-      // Fetch the Kiro userId (Identity Center) mapped to this Cognito user
-      get<{ kiroUserId: string | null }>('/api/me')
-        .then((me) => {
-          const targetUserId = me.kiroUserId || user.sub;
-          navigate(`/user/${targetUserId}?tab=productivity`, { replace: true });
-        })
-        .catch(() => {
-          navigate(`/user/${user.sub}?tab=productivity`, { replace: true });
-        });
+    // Self-scope callers: redirect directly to their own productivity tab.
+    // `userId` is already the Identity Center user id the usage data is
+    // keyed by, so there is no second lookup to make.
+    if (!isAdmin && user?.userId) {
+      navigate(`/user/${user.userId}?tab=productivity`, { replace: true });
       return;
     }
 

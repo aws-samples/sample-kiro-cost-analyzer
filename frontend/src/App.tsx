@@ -13,14 +13,11 @@ import { useUserSettingsMenu } from './components/UserSettingsMenu';
 import DashboardPage from './pages/DashboardPage';
 import UserPage from './pages/UserPage';
 import LoginPage from './pages/LoginPage';
-import ForgotPasswordPage from './pages/ForgotPasswordPage';
-import ResetPasswordPage from './pages/ResetPasswordPage';
-import NewPasswordPage from './pages/NewPasswordPage';
 import ProductivityPage from './pages/ProductivityPage';
 import AdminPage from './pages/AdminPage';
 
 function AppContent() {
-  const { isAuthenticated, loading, logout, user, newPasswordRequired } = useAuth();
+  const { isAuthenticated, loading, logout, user } = useAuth();
   const { t } = useI18n();
 
   // Small version badge shown in the header of every layout. The value is
@@ -33,7 +30,10 @@ function AppContent() {
     external: true,
     externalIconAriaLabel: t('nav.versionAriaLabel'),
   };
-  const isAdmin = user?.groups?.includes('Admins') ?? false;
+  // Authorization breadth comes from the session the backend resolved
+  // against IAM Identity Center group membership, never from a client-side
+  // group-name comparison.
+  const isAdmin = user?.scope === 'global';
   // Renders the gear-icon utility for the TopNavigation and the modal it
   // opens. The utility is spread into `utilities` below; the modal node
   // is rendered once as a sibling of the TopNavigation so it lives at
@@ -80,15 +80,10 @@ function AppContent() {
     );
   }
 
-  if (newPasswordRequired) {
-    return <NewPasswordPage />;
-  }
-
   if (!isAuthenticated) {
     // Render a minimal top bar carrying just the settings gear icon so
-    // users on the login / password-reset flows can still pick a locale
-    // and theme before authenticating (Requirement 3.1: switcher
-    // reachable for every user).
+    // users on the sign-in screen can still pick a locale and theme before
+    // authenticating (Requirement 3.1: switcher reachable for every user).
     return (
       <>
         <div id="top-nav">
@@ -100,8 +95,6 @@ function AppContent() {
         {settingsMenu.modalNode}
         <Routes>
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </>
@@ -118,13 +111,17 @@ function AppContent() {
             versionUtility,
             // Gear icon opens the user settings modal (language + visual mode).
             settingsMenu.utility,
-            // User email dropdown with sign-out.
+            // Identity Center display name, with sign-out.
             {
               type: 'menu-dropdown',
-              text: user?.email ?? '',
+              text: user?.displayName ?? '',
               iconName: 'user-profile',
               items: [{ id: 'signout', text: t('nav.signout') }],
-              onItemClick: () => logout(),
+              onItemClick: () => {
+                // Best-effort: on failure the server session is still live,
+                // so leaving the user signed in is the honest outcome.
+                logout().catch(() => undefined);
+              },
             },
           ]}
         />

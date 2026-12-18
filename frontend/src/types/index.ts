@@ -126,14 +126,6 @@ export interface AppConfig {
   promptHistoryEnabled: boolean;
 }
 
-export interface CognitoUser {
-  username: string;
-  email: string;
-  status: string;
-  enabled: boolean;
-  createdAt: string;
-}
-
 export interface DailyUsageEntry {
   date: string;
   credits: number;

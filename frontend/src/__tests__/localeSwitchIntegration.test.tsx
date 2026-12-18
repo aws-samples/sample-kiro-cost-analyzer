@@ -20,8 +20,8 @@
  * The suite reuses the `Harness` shape from `ptBrSnapshots.test.tsx`:
  * wraps the page in `I18nProvider` + `AuthContext` + `SplitPanelProvider`
  * + `MemoryRouter`. A module-scoped in-memory `localStorage` shim is
- * installed so the Cognito auth code path in `api/client.ts` can read its
- * placeholder token.
+ * installed for the i18n persistence layer; no auth token is seeded,
+ * because the session is an HttpOnly cookie the SPA never reads.
  */
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -38,26 +38,19 @@ import SettingsPage from '../pages/SettingsPage';
 import type { AccountUsageResponse, UsageResponse } from '../types';
 
 const ADMIN_USER: AuthUser = {
-  sub: 'test-admin-sub',
-  email: 'admin@example.com',
-  groups: ['Admins'],
+  userId: '53ecfaaa-80a1-7073-9432-e0d2acdbd172',
+  displayName: 'Admin Example',
+  scope: 'global',
+  groups: ['admin-group-id'],
 };
 
 function makeAuthValue(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
   return {
     isAuthenticated: true,
     user: ADMIN_USER,
-    idToken: 'test-token',
     loading: false,
-    newPasswordRequired: false,
-    newPasswordEmail: null,
     login: vi.fn().mockResolvedValue(undefined),
-    completeNewPassword: vi.fn().mockResolvedValue(undefined),
-    signup: vi.fn().mockResolvedValue(undefined),
-    confirmSignup: vi.fn().mockResolvedValue(undefined),
-    forgotPassword: vi.fn().mockResolvedValue(undefined),
-    resetPassword: vi.fn().mockResolvedValue(undefined),
-    logout: vi.fn(),
+    logout: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -175,7 +168,6 @@ async function openTab(scope: HTMLElement, tabId: string) {
 
 describe('Locale switch integration', () => {
   const memoryStore = new Map<string, string>();
-  memoryStore.set('kiro_id_token', 'test-token');
 
   beforeAll(() => {
     vi.stubGlobal('localStorage', {

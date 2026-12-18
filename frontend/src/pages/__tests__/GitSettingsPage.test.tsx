@@ -10,15 +10,12 @@
  *   `gitSettings.mappings.success.removed` text appears on screen.
  *
  * Auth scoping note: `GitSettingsPage` reads `useAuth()` to gate the page
- * to Admins. Constructing a real `AuthProvider` in this test environment
- * requires live Cognito env vars (`VITE_COGNITO_USER_POOL_ID` /
- * `VITE_COGNITO_CLIENT_ID`), which are not set — the same pre-existing gap
- * that affects `SettingsPage.test.tsx`. Rather than reproducing that gap,
- * this suite mocks `../../auth/useAuth` directly (a lighter substitute for
- * the full `AuthProvider`/Cognito stack), which lets `GitSettingsPage`
- * render fully so the deletion behavior is exercised against the real
- * component — more faithful to Requirement 9.6 than testing the callback
- * contract in isolation.
+ * to `global`-scope callers. Constructing a real `AuthProvider` here would
+ * mean standing up `GET /api/me`, so this suite mocks
+ * `../../auth/useAuth` directly, which lets `GitSettingsPage` render fully
+ * so the deletion behavior is exercised against the real component — more
+ * faithful to Requirement 9.6 than testing the callback contract in
+ * isolation.
  */
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -30,7 +27,12 @@ import type { GitUserMapping } from '../../types';
 
 vi.mock('../../auth/useAuth', () => ({
   useAuth: () => ({
-    user: { sub: 'admin-sub', email: 'admin@example.com', groups: ['Admins'] },
+    user: {
+      userId: '53ecfaaa-80a1-7073-9432-e0d2acdbd172',
+      displayName: 'Admin Example',
+      scope: 'global',
+      groups: ['admin-group-id'],
+    },
   }),
 }));
 

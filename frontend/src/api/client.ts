@@ -1,15 +1,55 @@
-const BASE_URL = import.meta.env.VITE_API_URL as string | undefined;
+/**
+ * Same-origin API root. The SPA and the API share one CloudFront
+ * distribution, so the API is always reachable at `/api` — there is no
+ * build-time API URL any more. Call sites pass paths that already carry the
+ * `/api` prefix (e.g. `/api/usage`), so the prefix is only prepended when a
+ * caller passes a root-relative path without it.
+ */
+const BASE_URL = '/api';
 
-function getToken(): string | null {
-  return localStorage.getItem('kiro_id_token');
+/** Path of the sign-in route the SPA renders when there is no session. */
+const SIGN_IN_PATH = '/login';
+
+/** Name of the script-readable CSRF cookie issued by the auth backend. */
+const CSRF_COOKIE = 'kca_csrf';
+
+/**
+ * Read the double-submit CSRF token from the script-readable cookie.
+ *
+ * The session cookie itself is `HttpOnly` and unreadable here by design;
+ * `kca_csrf` is the companion the backend compares against the session
+ * record on every state-changing request.
+ */
+function readCsrfToken(): string | null {
+  const cookies = document.cookie ? document.cookie.split('; ') : [];
+  for (const cookie of cookies) {
+    const separator = cookie.indexOf('=');
+    if (separator === -1) continue;
+    if (cookie.slice(0, separator) === CSRF_COOKIE) {
+      return decodeURIComponent(cookie.slice(separator + 1));
+    }
+  }
+  return null;
 }
 
+/** HTTP methods that carry the CSRF header. */
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * Drop the client-side remnants of a session the server has already
+ * rejected and send the browser to the sign-in route.
+ *
+ * The session lives in an `HttpOnly` cookie the SPA cannot clear, so the
+ * only state worth discarding here is the companion CSRF cookie. The
+ * redirect is skipped when the sign-in route is already showing, which
+ * would otherwise loop on the `401` that `GET /api/me` returns when signed
+ * out.
+ */
 function handleUnauthorized() {
-  localStorage.removeItem('kiro_id_token');
-  localStorage.removeItem('kiro_access_token');
-  localStorage.removeItem('kiro_refresh_token');
-  localStorage.removeItem('kiro_token_expiry');
-  window.location.href = '/';
+  document.cookie = `${CSRF_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax`;
+  if (window.location.pathname !== SIGN_IN_PATH) {
+    window.location.assign(SIGN_IN_PATH);
+  }
 }
 
 export class ApiError extends Error {
@@ -37,19 +77,25 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const token = getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+
+  if (MUTATING_METHODS.has(method)) {
+    const csrfToken = readCsrfToken();
+    if (csrfToken) {
+      headers['X-CSRF-Token'] = csrfToken;
+    }
   }
 
-  const url = BASE_URL ? `${BASE_URL}${path}` : path;
+  const url = path.startsWith(`${BASE_URL}/`) ? path : `${BASE_URL}${path}`;
 
   const res = await fetch(url, {
     method,
     headers,
+    // The session is an HttpOnly cookie; it only travels when the request
+    // is credentialed.
+    credentials: 'same-origin',
     body: body ? JSON.stringify(body) : undefined,
   });
 
