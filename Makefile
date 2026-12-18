@@ -51,13 +51,11 @@ deploy-infra:
 deploy-frontend:
 	$(eval WEBSITE_BUCKET := $(call get_output,WebsiteBucketName))
 	$(eval CF_DIST_ID := $(call get_output,CloudFrontDistributionId))
-	$(eval API_URL := $(call get_output,ApiUrl))
-	$(eval USER_POOL_ID := $(call get_output,UserPoolId))
-	$(eval CLIENT_ID := $(call get_output,UserPoolClientId))
-	@echo "📝 Gerando frontend/.env.production a partir dos outputs do CloudFormation..."
-	@echo "VITE_API_URL=$(API_URL)" > frontend/.env.production
-	@echo "VITE_COGNITO_USER_POOL_ID=$(USER_POOL_ID)" >> frontend/.env.production
-	@echo "VITE_COGNITO_CLIENT_ID=$(CLIENT_ID)" >> frontend/.env.production
+	@echo "📝 Gerando frontend/.env.production..."
+	@# The API is served from the same CloudFront origin as the SPA (/api/*),
+	@# so there is no API hostname and no Cognito configuration to inject: the
+	@# browser never talks to Cognito directly.
+	@echo "VITE_API_URL=/api" > frontend/.env.production
 	@echo "📦 Instalando dependências e construindo o frontend..."
 	cd frontend && npm ci && npm run build
 	@echo "☁️  Enviando arquivos para o S3 (bucket: $(WEBSITE_BUCKET))..."

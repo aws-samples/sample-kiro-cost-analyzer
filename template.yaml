@@ -9,9 +9,22 @@ Parameters:
   SourcePrefix:
     Type: String
     Description: "Base prefix up to KiroLogs/ (e.g., activities/AWSLogs/123456789012/KiroLogs/)"
-  AdminEmail:
+  SamlMetadataUrl:
     Type: String
-    Description: Initial administrator email address
+    Default: ""
+    Description: "IAM Identity Center SAML IdP metadata URL for the KCA application, from the IDC console. Empty on a first deploy -- the SAML application cannot be created by API (CreateApplication rejects the custom-saml provider), so it is configured by hand against this stack's Cognito domain and user pool id, then supplied here on a second deploy. Until it is set, the identity provider is not created and nobody can sign in."
+    AllowedPattern: "^(https://.+)?$"
+    ConstraintDescription: Must be empty or an https metadata URL from the IAM Identity Center application.
+  AppBaseUrl:
+    Type: String
+    Description: "Public base URL of the SPA, e.g. https://d111111abcdef8.cloudfront.net (no trailing slash). Breaks the UserPoolClient -> CloudFront -> ApiGateway -> AuthFunction dependency cycle: CloudFront assigns this domain, so it is supplied back to the stack rather than referenced. On a first deploy use the placeholder from docs/deploy.md, then re-deploy with the real CloudFrontDomainName output."
+    AllowedPattern: "^https://[^/]+$"
+    ConstraintDescription: Must be an https URL with no path and no trailing slash.
+  AdminGroupId:
+    Type: String
+    Description: "Identity Store group ID whose members get the global scope (find it with: aws identitystore list-groups). Required."
+    AllowedPattern: "^[0-9a-f]{8,10}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    ConstraintDescription: Must be an Identity Store group UUID, not a display name.
   EtlScheduleExpression:
     Type: String
     Default: "cron(59 23 * * ? *)"
@@ -44,6 +57,7 @@ Globals:
     Tracing: Active
 
 Conditions:
+  HasSamlMetadata: !Not [!Equals [!Ref SamlMetadataUrl, ""]]
   HasSourceBucketRoleArn: !Not [!Equals [!Ref SourceBucketRoleArn, ""]]
   HasIdentityStoreRoleArn: !Not [!Equals [!Ref IdentityStoreRoleArn, ""]]
 
@@ -63,13 +77,9 @@ Resources:
         - Name: email
           Required: true
           Mutable: true
-        - Name: kiro_user_id
-          AttributeDataType: String
-          Mutable: true
-          Required: false
-          StringAttributeConstraints:
-            MaxLength: "128"
-            MinLength: "0"
+      # No user ever has a password: every identity is federated from IAM
+      # Identity Center over SAML. The policy is kept only because the pool
+      # requires one.
       Policies:
         PasswordPolicy:
           MinimumLength: 8
@@ -83,14 +93,14 @@ Resources:
     Properties:
       ClientName: !Sub "${AWS::StackName}-spa-client"
       UserPoolId: !Ref CognitoUserPool
-      GenerateSecret: false
+      # Confidential client: the authorization code is exchanged by
+      # AuthFunction, never by the browser. This is what forbids a
+      # browser-side flow by construction.
+      GenerateSecret: true
       ExplicitAuthFlows:
         - ALLOW_REFRESH_TOKEN_AUTH
-        - ALLOW_USER_SRP_AUTH
-        - ALLOW_USER_PASSWORD_AUTH
       ReadAttributes:
         - email
-        - custom:kiro_user_id
       WriteAttributes:
         - email
       TokenValidityUnits:
@@ -100,8 +110,14 @@ Resources:
       AccessTokenValidity: 1
       IdTokenValidity: 1
       RefreshTokenValidity: 7
-      SupportedIdentityProviders:
-        - COGNITO
+      # Until the SAML application exists in Identity Center there is no
+      # provider to point at. COGNITO is an inert placeholder in that state:
+      # the pool has no users and the SRP and password auth flows are gone, so
+      # nobody can sign in either way.
+      SupportedIdentityProviders: !If
+        - HasSamlMetadata
+        - [!Ref IdcSamlProvider]
+        - [COGNITO]
       AllowedOAuthFlows:
         - code
       AllowedOAuthFlowsUserPoolClient: true
@@ -110,11 +126,9 @@ Resources:
         - email
         - profile
       CallbackURLs:
-        - http://localhost:5173/callback
-        - !Sub "https://${CloudFrontDistribution.DomainName}/callback"
+        - !Sub "${AppBaseUrl}/api/auth/callback"
       LogoutURLs:
-        - http://localhost:5173/
-        - !Sub "https://${CloudFrontDistribution.DomainName}/"
+        - !Sub "${AppBaseUrl}/"
 
   CognitoUserPoolDomain:
     Type: AWS::Cognito::UserPoolDomain
@@ -122,44 +136,21 @@ Resources:
       Domain: !Sub "${AWS::StackName}-${AWS::AccountId}"
       UserPoolId: !Ref CognitoUserPool
 
-  AdminGroup:
-    Type: AWS::Cognito::UserPoolGroup
+  # IAM Identity Center as the SAML identity provider. Cognito's only job is
+  # to validate the signed assertion; it holds no password, no group and no
+  # administrator-maintained link to a Kiro identity.
+  IdcSamlProvider:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Condition: HasSamlMetadata
     Properties:
-      GroupName: Admins
-      Description: Administrator group with full access
       UserPoolId: !Ref CognitoUserPool
-
-  AdminUserCreatorFunction:
-    Type: AWS::Serverless::Function
-    Properties:
-      FunctionName: !Sub "${AWS::StackName}-admin-user-creator"
-      Handler: admin_user_creator.lambda_handler
-      CodeUri: custom_resources/
-      Description: Custom Resource — creates initial admin user in Cognito
-      MemorySize: 128
-      Timeout: 60
-      Environment:
-        Variables:
-          USER_POOL_ID: !Ref CognitoUserPool
-      Policies:
-        - Statement:
-            - Sid: CognitoAdminUserCreation
-              Effect: Allow
-              Action:
-                - cognito-idp:AdminCreateUser
-                - cognito-idp:AdminAddUserToGroup
-                - cognito-idp:CreateGroup
-              Resource:
-                - !GetAtt CognitoUserPool.Arn
-
-  AdminUserCreation:
-    Type: Custom::AdminUser
-    DependsOn:
-      - AdminGroup
-    Properties:
-      ServiceToken: !GetAtt AdminUserCreatorFunction.Arn
-      UserPoolId: !Ref CognitoUserPool
-      AdminEmail: !Ref AdminEmail
+      ProviderName: IdcSaml
+      ProviderType: SAML
+      ProviderDetails:
+        MetadataURL: !Ref SamlMetadataUrl
+        IDPSignout: "true"
+      AttributeMapping:
+        email: email
 
   MappingMigratorFunction:
     Type: AWS::Serverless::Function
@@ -419,7 +410,7 @@ Resources:
         Comment: Security headers for KCA SPA
         SecurityHeadersConfig:
           ContentSecurityPolicy:
-            ContentSecurityPolicy: !Sub "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://*.execute-api.${AWS::Region}.amazonaws.com https://cognito-idp.${AWS::Region}.amazonaws.com; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+            ContentSecurityPolicy: !Sub "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
             Override: true
           StrictTransportSecurity:
             AccessControlMaxAgeSec: 31536000
@@ -458,6 +449,39 @@ Resources:
             S3OriginConfig:
               OriginAccessIdentity: ""
             OriginAccessControlId: !GetAtt CloudFrontOAC.Id
+          # Serving the API from the same origin as the SPA is what lets the
+          # session cookie be first-party (SameSite=Lax rather than None) and
+          # removes CORS from the stack entirely.
+          - Id: ApiOrigin
+            DomainName: !Sub "${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com"
+            OriginPath: /prod
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols:
+                - TLSv1.2
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: ApiOrigin
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods:
+              - GET
+              - HEAD
+              - OPTIONS
+              - PUT
+              - POST
+              - PATCH
+              - DELETE
+            CachedMethods:
+              - GET
+              - HEAD
+            # Managed-CachingDisabled. Caching an authenticated response here
+            # would be a cross-user data leak.
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            # Managed-AllViewerExceptHostHeader: forwards cookies, query
+            # strings and every viewer header except Host, which must stay the
+            # API Gateway hostname for the request to route.
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            Compress: true
         DefaultCacheBehavior:
           TargetOriginId: S3Origin
           ViewerProtocolPolicy: redirect-to-https
@@ -638,9 +662,24 @@ Resources:
       AttributeDefinitions:
         - AttributeName: userId
           AttributeType: S
+        - AttributeName: email
+          AttributeType: S
       KeySchema:
         - AttributeName: userId
           KeyType: HASH
+      # Sign-in resolves an Identity Center user id from the federated email
+      # address. Without this index that lookup would be a table scan on every
+      # first sign-in; with it the mapping is read once and then cached here.
+      GlobalSecondaryIndexes:
+        - IndexName: EmailIndex
+          KeySchema:
+            - AttributeName: email
+              KeyType: HASH
+          Projection:
+            ProjectionType: INCLUDE
+            NonKeyAttributes:
+              - displayName
+              - userName
 
   FeedbackTable:
     Type: AWS::DynamoDB::Table
@@ -773,16 +812,22 @@ Resources:
       AccessLogSetting:
         DestinationArn: !GetAtt ApiGatewayAccessLogGroup.Arn
         Format: '{"requestId":"$context.requestId","ip":"$context.identity.sourceIp","caller":"$context.identity.caller","user":"$context.identity.user","requestTime":"$context.requestTime","httpMethod":"$context.httpMethod","resourcePath":"$context.resourcePath","status":"$context.status","protocol":"$context.protocol","responseLength":"$context.responseLength","integrationLatency":"$context.integrationLatency"}'
-      Cors:
-        AllowMethods: "'GET,POST,PUT,PATCH,DELETE,OPTIONS'"
-        AllowHeaders: "'Content-Type,Authorization'"
-        AllowOrigin: !Sub "'https://${CloudFrontDistribution.DomainName}'"
+      # No Cors block: the SPA and the API share the CloudFront origin, so
+      # browser traffic is same-origin and there is no preflight to answer.
       Auth:
-        DefaultAuthorizer: CognitoAuthorizer
+        DefaultAuthorizer: SessionAuthorizer
         AddDefaultAuthorizerToCorsPreflight: false
         Authorizers:
-          CognitoAuthorizer:
-            UserPoolArn: !GetAtt CognitoUserPool.Arn
+          SessionAuthorizer:
+            FunctionArn: !GetAtt SessionAuthorizerFunction.Arn
+            FunctionPayloadType: REQUEST
+            Identity:
+              Headers:
+                - Cookie
+              # Short enough that revoking a session takes effect almost
+              # immediately; long enough to absorb the burst of parallel calls
+              # one dashboard page makes.
+              ReauthorizeEvery: 60
 
   ApiGatewayAccessLogGroup:
     Type: AWS::Logs::LogGroup
@@ -1663,6 +1708,130 @@ Resources:
 
 
   # ============================================================
+  # Authentication — BFF + session authorizer
+  # ============================================================
+  # The browser never holds a Cognito token. AuthFunction runs the hosted-UI
+  # authorization code exchange with the app client secret and hands back an
+  # opaque session cookie; SessionAuthorizerFunction is the API gate over that
+  # cookie. See .kiro/specs/idc-federated-authentication/design.md
+  AuthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-auth"
+      Handler: handler.lambda_handler
+      CodeUri: backend/
+      Description: Sign-in BFF — exchanges the authorization code and issues the session
+      MemorySize: 256
+      Timeout: 30
+      Layers:
+        - !Ref SharedLayer
+      Environment:
+        Variables:
+          ANALYTICS_TABLE: !Ref AnalyticsTable
+          USER_NAMES_TABLE: !Ref UserNamesTable
+          IDENTITY_STORE_ID: !Ref IdentityStoreId
+          ADMIN_GROUP_ID: !Ref AdminGroupId
+          USER_POOL_ID: !Ref CognitoUserPool
+          USER_POOL_CLIENT_ID: !Ref CognitoUserPoolClient
+          COGNITO_DOMAIN: !Sub "${CognitoUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com"
+          SAML_PROVIDER_NAME: !If [HasSamlMetadata, !Ref IdcSamlProvider, "IdcSaml"]
+          AUTH_REDIRECT_URI: !Sub "${AppBaseUrl}/api/auth/callback"
+          APP_URL: !Ref AppBaseUrl
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AnalyticsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UserNamesTable
+        - Statement:
+            - Sid: ReadAppClientSecret
+              Effect: Allow
+              Action:
+                - cognito-idp:DescribeUserPoolClient
+              Resource:
+                - !GetAtt CognitoUserPool.Arn
+            # Each Identity Store operation needs actions from BOTH the
+            # identitystore and sso-directory namespaces.
+            - Sid: IdentityStoreRead
+              Effect: Allow
+              Action:
+                - identitystore:ListUsers
+                - identitystore:DescribeUser
+                - identitystore:ListGroupMembershipsForMember
+                - identitystore:DescribeGroup
+                - sso-directory:SearchUsers
+                - sso-directory:DescribeUser
+                - sso-directory:ListGroupsForMember
+                - sso-directory:ListGroupsForUser
+                - sso-directory:DescribeGroup
+                - sso-directory:DescribeGroups
+              Resource: "*"
+      Events:
+        AuthLoginGet:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ApiGateway
+            Path: /api/auth/login
+            Method: get
+            Auth:
+              Authorizer: NONE
+        AuthCallbackGet:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ApiGateway
+            Path: /api/auth/callback
+            Method: get
+            Auth:
+              Authorizer: NONE
+        AuthLogoutPost:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ApiGateway
+            Path: /api/auth/logout
+            Method: post
+            Auth:
+              Authorizer: NONE
+
+  SessionAuthorizerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-session-authorizer"
+      Handler: session_authorizer.lambda_handler
+      CodeUri: backend/
+      Description: API Gateway Lambda authorizer — validates the KCA session cookie
+      MemorySize: 256
+      Timeout: 10
+      Layers:
+        - !Ref SharedLayer
+      Environment:
+        Variables:
+          ANALYTICS_TABLE: !Ref AnalyticsTable
+          USER_NAMES_TABLE: !Ref UserNamesTable
+          IDENTITY_STORE_ID: !Ref IdentityStoreId
+          ADMIN_GROUP_ID: !Ref AdminGroupId
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AnalyticsTable
+        - Statement:
+            - Sid: IdentityStoreGroupRead
+              Effect: Allow
+              Action:
+                - identitystore:ListGroupMembershipsForMember
+                - identitystore:DescribeGroup
+                - sso-directory:ListGroupsForMember
+                - sso-directory:ListGroupsForUser
+                - sso-directory:DescribeGroup
+                - sso-directory:DescribeGroups
+              Resource: "*"
+
+  SessionAuthorizerPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !GetAtt SessionAuthorizerFunction.Arn
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiGateway}/*"
+
+  # ============================================================
   # Backend API
   # ============================================================
   BackendFunction:
@@ -1671,19 +1840,19 @@ Resources:
       FunctionName: !Sub "${AWS::StackName}-backend"
       Handler: handler.lambda_handler
       CodeUri: backend/
-      Description: API backend — serves data via DynamoDB, manages config and users
+      Description: API backend — serves data via DynamoDB and manages configuration
       MemorySize: 256
       Timeout: 90
       Layers:
         - !Ref SharedLayer
       Environment:
         Variables:
-          ALLOWED_ORIGIN: !Sub "https://${CloudFrontDistribution.DomainName}"
           DATA_BUCKET: !Ref DataBucket
           PROCESSED_FILES_TABLE: !Ref ProcessedFilesTable
           ANALYTICS_TABLE: !Ref AnalyticsTable
           STATE_MACHINE_ARN: !Ref EtlStateMachine
-          USER_POOL_ID: !Ref CognitoUserPool
+          ADMIN_GROUP_ID: !Ref AdminGroupId
+          IDENTITY_STORE_ID: !Ref IdentityStoreId
           SSM_BUCKET_NAME: /kiro-cost-analyzer/bucket-name
           SSM_SOURCE_PREFIX: /kiro-cost-analyzer/source-prefix
           SSM_ETL_STATUS: /kiro-cost-analyzer/etl-status
@@ -1702,12 +1871,6 @@ Resources:
           Properties:
             RestApiId: !Ref ApiGateway
             Path: /api/me
-            Method: GET
-        KiroUsersGet:
-          Type: Api
-          Properties:
-            RestApiId: !Ref ApiGateway
-            Path: /api/kiro-users
             Method: GET
         UsageGet:
           Type: Api
@@ -1751,30 +1914,6 @@ Resources:
             RestApiId: !Ref ApiGateway
             Path: /api/etl/executions
             Method: GET
-        UsersGet:
-          Type: Api
-          Properties:
-            RestApiId: !Ref ApiGateway
-            Path: /api/users
-            Method: GET
-        UsersPost:
-          Type: Api
-          Properties:
-            RestApiId: !Ref ApiGateway
-            Path: /api/users
-            Method: POST
-        UsersDelete:
-          Type: Api
-          Properties:
-            RestApiId: !Ref ApiGateway
-            Path: /api/users/{userId}
-            Method: DELETE
-        UsersPut:
-          Type: Api
-          Properties:
-            RestApiId: !Ref ApiGateway
-            Path: /api/users/{userId}
-            Method: PUT
         PromptsGet:
           Type: Api
           Properties:
@@ -2023,21 +2162,19 @@ Resources:
                 - ssm:PutParameter
               Resource:
                 - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/kiro-cost-analyzer/*"
-            - Sid: CognitoAdminAccess
+            # The backend reads Identity Center group membership so it can
+            # re-derive the caller's scope; it has no Cognito administrative
+            # permission, because there is no local directory to administer.
+            - Sid: IdentityStoreGroupRead
               Effect: Allow
               Action:
-                - cognito-idp:AdminCreateUser
-                - cognito-idp:AdminDeleteUser
-                - cognito-idp:AdminDisableUser
-                - cognito-idp:AdminEnableUser
-                - cognito-idp:AdminGetUser
-                - cognito-idp:AdminUpdateUserAttributes
-                - cognito-idp:AdminAddUserToGroup
-                - cognito-idp:AdminRemoveUserFromGroup
-                - cognito-idp:AdminListGroupsForUser
-                - cognito-idp:ListUsers
-              Resource:
-                - !GetAtt CognitoUserPool.Arn
+                - identitystore:ListGroupMembershipsForMember
+                - identitystore:DescribeGroup
+                - sso-directory:ListGroupsForMember
+                - sso-directory:ListGroupsForUser
+                - sso-directory:DescribeGroup
+                - sso-directory:DescribeGroups
+              Resource: "*"
             - Sid: SchedulerReadAccess
               Effect: Allow
               Action:

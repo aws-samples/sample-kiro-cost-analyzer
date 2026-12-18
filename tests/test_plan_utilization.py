@@ -399,10 +399,10 @@ def test_routes_are_admin_only_and_routed(method, path):
     from tests.test_backend_handler import _make_event
 
     with patch("backend.handler.plan_utilization_handler") as mod:
-        assert lambda_handler(_make_event(method, path, groups="Viewers"), None)["statusCode"] == 403
+        assert lambda_handler(_make_event(method, path, scope="self"), None)["statusCode"] == 403
         for fn in ("handle_get_plan_utilization", "handle_get_pool_simulation",
                    "handle_get_pool_pricing", "handle_put_pool_pricing"):
             getattr(mod, fn).return_value = {"ok": True}
             getattr(mod, fn).assert_not_called()
-        resp = lambda_handler(_make_event(method, path, groups="Admins"), None)
+        resp = lambda_handler(_make_event(method, path, scope="global"), None)
         assert resp["statusCode"] == 200

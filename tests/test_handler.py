@@ -15,32 +15,39 @@ from unittest.mock import patch
 from backend.handler import lambda_handler
 
 
+CSRF = "test-csrf-token"  # nosec B105 - test fixture, not a credential
+
+
 def _make_event(
     method: str = "GET",
     path: str = "/api/git/mappings",
     query_params: dict | None = None,
     body: dict | None = None,
-    groups: str = "Admins",
-    sub: str = "admin-1",
-    username: str = "admin-1",
+    scope: str = "global",
+    sub: str = "53ecfaaa-80a1-7073-9432-e0d2acdbd172",
 ) -> dict:
-    """Build a minimal API Gateway proxy event, admin by default."""
-    event = {
+    """Build a minimal API Gateway proxy event, global scope by default.
+
+    Identity comes from the Lambda authorizer's context, which has already
+    verified the session and resolved the caller's Identity Center identity.
+    """
+    return {
         "httpMethod": method,
         "path": path,
         "queryStringParameters": query_params,
         "body": json.dumps(body) if body is not None else None,
+        "headers": {"Cookie": "kca_session=abc", "X-CSRF-Token": CSRF},
         "requestContext": {
+            "requestId": "test-request",
             "authorizer": {
-                "claims": {
-                    "sub": sub,
-                    "cognito:username": username,
-                    "cognito:groups": groups,
-                }
-            }
+                "userId": sub,
+                "displayName": "",
+                "scope": scope,
+                "groupIds": "",
+                "csrfToken": CSRF,
+            },
         },
     }
-    return event
 
 
 class TestGitMappingDeleteRoute:
@@ -78,7 +85,7 @@ class TestGitMappingDeleteRoute:
     @patch("backend.handler.git_mapping_handler")
     def test_non_admin_gets_403_and_handler_not_called(self, mock_mod):
         event = _make_event(
-            "DELETE", "/api/git/mappings/user-1/gitlab", groups="Viewers"
+            "DELETE", "/api/git/mappings/user-1/gitlab", scope="self"
         )
         resp = lambda_handler(event, None)
 
