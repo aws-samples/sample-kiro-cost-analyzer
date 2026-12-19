@@ -81,3 +81,7 @@ CLAUDE.md
 # Local, environment-specific helpers (not part of the sample)
 docs/deploy-walkthrough.md
 scripts/setup-prompt-replication.sh
+
+# Generated usage reports and local tokens
+kiro-usage-report_*.xlsx
+.bearer

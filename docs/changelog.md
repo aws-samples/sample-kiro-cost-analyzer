@@ -3,6 +3,11 @@
 > Back to [README](../README.md)
 
 ## Unreleased
+### Feature — Excel usage report script
+- **Script** — `scripts/usage_report.py` reads the admin API and writes an `.xlsx` with a Summary, Users, Credits by month, Messages by month and By area sheet. The Area / Team column is filled in by hand; the By area totals are `SUMIFS` formulas with cached values, so they show in Excel Protected View. `--areas previous-report.xlsx` reuses the areas of an earlier report.
+- **Why** — the Users-tab CSV/JSON export has seven fixed columns, no names and no month breakdown. The script uses the date-filtered `/api/usage/account` and `/api/usage/{userId}/details` endpoints, so it works on deployments where `/api/usage` ignores the range.
+- **Login** — e-mail and password through Cognito `USER_PASSWORD_AUTH` (never stored), or a token file. The API URL and Cognito client id are read from the site's JavaScript bundle.
+- **Tests** — `tests/test_usage_report_script.py` (skipped when `xlsxwriter`/`openpyxl` are not installed).
 ### Fix — absolute date ranges were ignored
 - **Symptom** — picking an absolute range in the date range picker (for example Nov 1 to Nov 30) left the dashboard on the full history. Relative ranges ("Last 30 days") worked.
 - **Cause** — the picker returns absolute values with a time and offset (`2026-11-01T00:00:00-03:00`) and the frontend sent them as-is. The backend parses `YYYY-MM-DD` only and treated anything else as "no date filter", without an error.
