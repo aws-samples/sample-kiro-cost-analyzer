@@ -681,3 +681,44 @@ class TestGetEtlExecutions:
         assert resp["statusCode"] == 403
         body = json.loads(resp["body"])
         assert body["error"] == "Forbidden"
+# ---------------------------------------------------------------------------
+# Date query parameter validation
+# ---------------------------------------------------------------------------
+class TestDateParamValidation:
+    @pytest.mark.parametrize("param", ["startDate", "endDate"])
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "2026-11-01T00:00:00-03:00",
+            "2026-11-30T23:59:59-03:00",
+            "2026-11-01T00:00:00",
+            "2026-13-01",
+            "11/01/2026",
+            "not-a-date",
+        ],
+    )
+    @patch("backend.handler.account_usage_handler")
+    def test_malformed_date_returns_400(self, mock_mod, param, value):
+        event = _make_event("GET", "/api/usage/account", query_params={param: value}, groups="Admins")
+        resp = lambda_handler(event, None)
+        assert resp["statusCode"] == 400
+        body = json.loads(resp["body"])
+        assert body["error"] == "InvalidDateParameter"
+        assert param in body["message"]
+        mock_mod.handle_account_usage.assert_not_called()
+
+    @patch("backend.handler.account_usage_handler")
+    def test_valid_dates_are_forwarded(self, mock_mod):
+        mock_mod.handle_account_usage.return_value = {"totals": {}}
+        params = {"startDate": "2026-11-01", "endDate": "2026-11-30"}
+        event = _make_event("GET", "/api/usage/account", query_params=params, groups="Admins")
+        resp = lambda_handler(event, None)
+        assert resp["statusCode"] == 200
+        mock_mod.handle_account_usage.assert_called_once_with(params)
+
+    @patch("backend.handler.account_usage_handler")
+    def test_empty_date_is_treated_as_absent(self, mock_mod):
+        mock_mod.handle_account_usage.return_value = {"totals": {}}
+        event = _make_event("GET", "/api/usage/account", query_params={"startDate": ""}, groups="Admins")
+        resp = lambda_handler(event, None)
+        assert resp["statusCode"] == 200
