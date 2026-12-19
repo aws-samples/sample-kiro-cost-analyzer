@@ -123,6 +123,7 @@ export default function LocalizedDateRangePicker({
       i18nStrings={i18nStrings ?? localizedI18nStrings}
       isValidRange={validate}
       locale={locale}
+      dateOnly
     />
   );
 }

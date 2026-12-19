@@ -11,13 +11,10 @@ import BreakdownCharts from '../components/BreakdownCharts';
 import SkeletonLoader from '../components/SkeletonLoader';
 import LocalizedDateRangePicker, { DEFAULT_DATE_RANGE } from '../components/LocalizedDateRangePicker';
 import { useLastUpdated } from '../hooks/useLastUpdated';
+import { getDateParams } from '../utils/dateParams';
 import { useI18n } from '../i18n/useI18n';
 import { get, ApiError } from '../api/client';
 import type { AccountUsageResponse } from '../types';
-
-function toDateStr(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
 
 export default function AccountUsagePage() {
   const { t } = useI18n();
@@ -47,33 +44,7 @@ export default function AccountUsagePage() {
         params.granularity = granularity.value;
       }
 
-      if (dateRange) {
-        if (dateRange.type === 'absolute') {
-          params.startDate = dateRange.startDate;
-          params.endDate = dateRange.endDate;
-        } else if (dateRange.type === 'relative') {
-          const now = new Date();
-          const end = toDateStr(now);
-          const start = new Date(now);
-          const amount = dateRange.amount;
-          switch (dateRange.unit) {
-            case 'day':
-              start.setDate(start.getDate() - amount);
-              break;
-            case 'week':
-              start.setDate(start.getDate() - amount * 7);
-              break;
-            case 'month':
-              start.setMonth(start.getMonth() - amount);
-              break;
-            case 'year':
-              start.setFullYear(start.getFullYear() - amount);
-              break;
-          }
-          params.startDate = toDateStr(start);
-          params.endDate = end;
-        }
-      }
+      Object.assign(params, getDateParams(dateRange));
 
       const resp = await get<AccountUsageResponse>('/api/usage/account', params);
       setData(resp);
