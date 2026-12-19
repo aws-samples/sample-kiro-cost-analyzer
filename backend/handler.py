@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+from datetime import datetime
 
 import boto3
 from botocore.exceptions import ClientError
@@ -77,6 +78,32 @@ def _build_response(status_code: int, body: dict | str, content_type: str = "app
     return {"statusCode": status_code, "headers": headers, "body": json.dumps(body)}
 
 
+_DATE_QUERY_PARAMS = ("startDate", "endDate")
+def _validate_date_params(query_params: dict) -> dict | None:
+    """Reject malformed ``startDate`` / ``endDate`` query parameters.
+
+    Handlers treat an unparseable date as "no filter", which silently returns
+    unfiltered data. Failing fast with a 400 makes a bad filter visible.
+
+    Args:
+        query_params: Query string parameters from the API Gateway event.
+
+    Returns:
+        A 400 response dict when a date is present but not ``YYYY-MM-DD``,
+        otherwise ``None``.
+    """
+    for name in _DATE_QUERY_PARAMS:
+        value = query_params.get(name)
+        if not value:
+            continue
+        try:
+            datetime.strptime(value, "%Y-%m-%d")
+        except (ValueError, TypeError):
+            return _build_response(400, {
+                "error": "InvalidDateParameter",
+                "message": f"{name} must be a date in YYYY-MM-DD format.",
+            })
+    return None
 def _extract_claims(event: dict) -> dict:
     """Extract JWT claims from the API Gateway event.
 
@@ -208,6 +235,10 @@ def lambda_handler(event: dict, context) -> dict:
             body = json.loads(body_raw)
         except (json.JSONDecodeError, TypeError):
             return _build_response(400, {"error": "InvalidBody", "message": "Request body is not valid JSON"})
+
+    invalid_date = _validate_date_params(query_params)
+    if invalid_date:
+        return invalid_date
 
     claims = _extract_claims(event)
 

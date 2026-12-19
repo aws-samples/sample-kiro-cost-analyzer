@@ -28,6 +28,7 @@ import { tierDisplayName } from '../utils/tierNames';
 import { useLastUpdated } from '../hooks/useLastUpdated';
 import { useSplitPanel } from '../hooks/useSplitPanel';
 import { useAuth } from '../auth/useAuth';
+import { getDateParams } from '../utils/dateParams';
 import { useI18n } from '../i18n/useI18n';
 import { get, ApiError } from '../api/client';
 import { getAgentCorrelationWithPolling } from '../api/gitApi';
@@ -55,33 +56,6 @@ import { slugToTranslationKey, slugToAlertType, RETRYABLE_SLUGS, isStatusSlug } 
  */
 const DECORATIVE_CHARS =
   /[\u{1F300}-\u{1FAFF}]|[\u{2600}-\u{27BF}]|[\u{FE00}-\u{FE0F}]|\u{200D}|\u{20E3}|[\u{E0020}-\u{E007F}]/gu;
-
-function toDateStr(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
-
-function getDateParams(dateRange: DateRangePickerProps.Value | null): Record<string, string> {
-  const params: Record<string, string> = {};
-  if (!dateRange) return params;
-  if (dateRange.type === 'absolute') {
-    params.startDate = dateRange.startDate;
-    params.endDate = dateRange.endDate;
-  } else if (dateRange.type === 'relative') {
-    const now = new Date();
-    const end = toDateStr(now);
-    const start = new Date(now);
-    const amount = dateRange.amount;
-    switch (dateRange.unit) {
-      case 'day': start.setDate(start.getDate() - amount); break;
-      case 'week': start.setDate(start.getDate() - amount * 7); break;
-      case 'month': start.setMonth(start.getMonth() - amount); break;
-      case 'year': start.setFullYear(start.getFullYear() - amount); break;
-    }
-    params.startDate = toDateStr(start);
-    params.endDate = end;
-  }
-  return params;
-}
 
 function impactLevelLabel(level: string | null): string {
   switch (level) {
