@@ -22,8 +22,8 @@
   e-mail and password; they are used for one sign-in and never stored.
 
 .PARAMETER Site       CloudFront URL of the app (or set KCA_SITE).
-.PARAMETER Start      First day, yyyy-MM-dd (default: first day of the month 5 months ago).
-.PARAMETER End        Last day, yyyy-MM-dd (default: today).
+.PARAMETER Start      First day, yyyy-MM-dd. Asked for when omitted (default: first day of the month 5 months ago).
+.PARAMETER End        Last day, yyyy-MM-dd. Asked for when omitted (default: today).
 .PARAMETER Areas      Previous report (.xlsx) whose Area / Team column is reused.
 .PARAMETER Out        Output file (default: kiro-usage-report_<start>_<end>.xlsx).
 .PARAMETER TokenFile  File with a token, instead of typing e-mail and password (or set KCA_TOKEN).
@@ -658,13 +658,35 @@ function New-ReportSheets($rows, [string[]]$months, $inputs, [hashtable]$areaMap
 
 # -- Main ---------------------------------------------------------------------------------
 
+function Read-DateValue([string]$Label, [string]$Default, [string]$Minimum = '') {
+    while ($true) {
+        $v = (Read-Host "$Label (yyyy-MM-dd) [$Default]").Trim()
+        if (-not $v) { $v = $Default }
+        $parsed = [datetime]::MinValue
+        if (-not [datetime]::TryParseExact($v, 'yyyy-MM-dd', $script:Inv, [Globalization.DateTimeStyles]::None, [ref]$parsed)) {
+            Write-Host 'Please use the format yyyy-MM-dd, for example 2026-08-01.'
+            continue
+        }
+        if ($Minimum -and [string]::CompareOrdinal($v, $Minimum) -lt 0) {
+            Write-Host "The end date cannot be before $Minimum."
+            continue
+        }
+        return $v
+    }
+}
+
 function Invoke-Main {
     $today = Get-Date
+    $interactive = -not [Console]::IsInputRedirected
     if (-not $Start) {
         $d = $today.AddMonths(-5)
-        $Start = (Get-Date -Year $d.Year -Month $d.Month -Day 1).ToString('yyyy-MM-dd', $script:Inv)
+        $defaultStart = (Get-Date -Year $d.Year -Month $d.Month -Day 1).ToString('yyyy-MM-dd', $script:Inv)
+        $Start = if ($interactive) { Read-DateValue 'Start date' $defaultStart } else { $defaultStart }
     }
-    if (-not $End) { $End = $today.ToString('yyyy-MM-dd', $script:Inv) }
+    if (-not $End) {
+        $defaultEnd = $today.ToString('yyyy-MM-dd', $script:Inv)
+        $End = if ($interactive) { Read-DateValue 'End date' $defaultEnd $Start } else { $defaultEnd }
+    }
     foreach ($pair in @(@('-Start', $Start), @('-End', $End))) {
         $parsed = [datetime]::MinValue
         if (-not [datetime]::TryParseExact($pair[1], 'yyyy-MM-dd', $script:Inv, [Globalization.DateTimeStyles]::None, [ref]$parsed)) {

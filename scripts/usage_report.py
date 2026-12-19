@@ -23,7 +23,8 @@ Examples:
     python usage_report.py --site https://dxxxxxxxx.cloudfront.net \
         --start 2026-08-01 --end 2026-12-19 --areas previous-report.xlsx
 
-Login: you are asked for your KCA e-mail and password (never stored). To use an
+Dates: when --start/--end are omitted you are asked for them (Enter accepts the
+default shown). Login: you are asked for your KCA e-mail and password (never stored). To use an
 existing token instead, put it in a file and pass ``--token-file .bearer`` or set
 ``KCA_TOKEN``.
 """
@@ -431,11 +432,26 @@ def default_start(today: date, months_back: int = 5) -> str:
     return date(y, m, 1).isoformat()
 
 
+def prompt_date(label: str, default: str, minimum: str | None = None) -> str:
+    """Ask for a YYYY-MM-DD date; Enter accepts the default. Repeats until valid."""
+    while True:
+        value = input(f"{label} (YYYY-MM-DD) [{default}]: ").strip() or default
+        try:
+            datetime.strptime(value, "%Y-%m-%d")
+        except ValueError:
+            print("Please use the format YYYY-MM-DD, for example 2026-08-01.")
+            continue
+        if minimum and value < minimum:
+            print(f"The end date cannot be before {minimum}.")
+            continue
+        return value
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Build an Excel usage report from a deployed Kiro Cost Analyzer.")
     p.add_argument("--site", default=os.environ.get("KCA_SITE"), help="CloudFront URL of the app (or env KCA_SITE)")
-    p.add_argument("--start", help="first day, YYYY-MM-DD (default: first day of the month 5 months ago)")
-    p.add_argument("--end", help="last day, YYYY-MM-DD (default: today)")
+    p.add_argument("--start", help="first day, YYYY-MM-DD (asked for when omitted; default: first day of the month 5 months ago)")
+    p.add_argument("--end", help="last day, YYYY-MM-DD (asked for when omitted; default: today)")
     p.add_argument("--areas", help="previous report (.xlsx) to reuse its Area / Team column")
     p.add_argument("--out", help="output file (default: kiro-usage-report_<start>_<end>.xlsx)")
     p.add_argument("--token-file", help="file with a token instead of typing e-mail and password")
@@ -445,8 +461,13 @@ def main() -> None:
     args = p.parse_args()
 
     today = date.today()
-    start = args.start or default_start(today)
-    end = args.end or today.isoformat()
+    interactive = sys.stdin.isatty()
+    start = args.start
+    if not start:
+        start = prompt_date("Start date", default_start(today)) if interactive else default_start(today)
+    end = args.end
+    if not end:
+        end = prompt_date("End date", today.isoformat(), minimum=start) if interactive else today.isoformat()
     for label, value in (("--start", start), ("--end", end)):
         try:
             datetime.strptime(value, "%Y-%m-%d")

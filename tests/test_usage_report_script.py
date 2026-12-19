@@ -64,3 +64,18 @@ def test_workbook_round_trip_and_area_totals(tmp_path):
     assert values["Data & Analytics"][-1] == pytest.approx(100)
     assert values["Unassigned"][-1] == pytest.approx(0)
     assert values["Total"][-1] == pytest.approx(115.5)
+
+
+def test_prompt_date_accepts_default_and_repeats_until_valid(monkeypatch, capsys):
+    answers = iter(["", "2026-13-01", "not a date", "2026-08-01"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    assert usage_report.prompt_date("Start date", "2026-07-01") == "2026-07-01"  # Enter -> default
+    assert usage_report.prompt_date("Start date", "2026-07-01") == "2026-08-01"  # skips two invalid answers
+    assert capsys.readouterr().out.count("Please use the format") == 2
+
+
+def test_prompt_date_rejects_end_before_start(monkeypatch, capsys):
+    answers = iter(["2026-07-01", "2026-09-30"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    assert usage_report.prompt_date("End date", "2026-12-19", minimum="2026-08-01") == "2026-09-30"
+    assert "cannot be before 2026-08-01" in capsys.readouterr().out
