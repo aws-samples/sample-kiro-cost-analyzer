@@ -51,6 +51,9 @@ def test_workbook_round_trip_and_area_totals(tmp_path):
 
     wb = openpyxl.load_workbook(out)
     assert wb.sheetnames == ["Summary", "Users", "Credits by month", "Messages by month", "By area"]
+    assert "current plan, not a history" in wb["Users"]["D1"].comment.text
+    summary_text = [str(c.value) for row in wb["Summary"].iter_rows() for c in row if c.value]
+    assert usage_report.TIER_NOTE in summary_text
     # Text from the API is stored as text, never as a formula.
     users = wb["Users"]
     assert users.cell(row=3, column=2).data_type == "s"

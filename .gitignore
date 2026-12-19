@@ -85,3 +85,4 @@ scripts/setup-prompt-replication.sh
 # Generated usage reports and local tokens
 kiro-usage-report_*.xlsx
 .bearer
+venv/

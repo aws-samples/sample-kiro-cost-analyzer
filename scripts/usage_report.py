@@ -55,6 +55,7 @@ USERS_SHEET = "Users"
 AREA_COLUMN = 5  # zero-based index of column F
 SPARE_AREA_ROWS = 15
 MAX_WORKERS = 4
+TIER_NOTE = "Tier is each user's current plan, not a history."
 
 
 # ── HTTP helpers ─────────────────────────────────────────────────────────────
@@ -301,7 +302,8 @@ def write_workbook(path: str, rows: list[dict], months: list[str], inputs: dict,
     ws.merge_range(r + 1, 0, r + 3, 4,
                    "The first and last month can be partial when the period does not start on day 1 "
                    "or end on the last day. Fill in 'Area / Team' on the Users sheet (yellow cells); "
-                   "the 'By area' sheet updates by itself. Tier is each user's current plan.", f_note)
+                   "the 'By area' sheet updates by itself.", f_note)
+    ws.merge_range(r + 4, 0, r + 4, 4, TIER_NOTE, f_note)
     ws.set_column(0, 0, 34)
     ws.set_column(1, 4, 18)
 
@@ -311,6 +313,7 @@ def write_workbook(path: str, rows: list[dict], months: list[str], inputs: dict,
              "Credits (period)", "Overage credits", "Messages", "Interactions"]
     for c, h in enumerate(heads):
         ws.write_string(0, c, h, f_head)
+    ws.write_comment(0, 3, TIER_NOTE, {"x_scale": 2, "y_scale": 0.6})
     for i, u in enumerate(rows, start=1):
         ws.write_string(i, 0, u["userId"])
         ws.write_string(i, 1, u["name"])
