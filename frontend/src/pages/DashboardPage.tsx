@@ -23,31 +23,12 @@ import RecommendationsTab from '../components/RecommendationsTab';
 import PlanGovernanceTab from '../components/PlanGovernanceTab';
 import LocalizedDateRangePicker, { DEFAULT_DATE_RANGE } from '../components/LocalizedDateRangePicker';
 import { useLastUpdated } from '../hooks/useLastUpdated';
+import { useEtlStatus } from '../hooks/useEtlStatus';
 import { getDateParams } from '../utils/dateParams';
 import { useI18n } from '../i18n/useI18n';
 import { get, ApiError } from '../api/client';
-import type { UsageResponse, AccountUsageResponse, AppConfig } from '../types';
-import type { TFunction } from 'i18next';
-
-export interface EtlStatusDisplay {
-  type: 'success' | 'error' | 'info' | 'stopped';
-  text: string;
-}
-
-export function mapEtlStatus(status: string | null | undefined, t: TFunction): EtlStatusDisplay {
-  switch (status) {
-    case 'success':
-      return { type: 'success', text: t('dashboard.etl.success') };
-    case 'error':
-    case 'failed':
-      return { type: 'error', text: t('dashboard.etl.error') };
-    case 'running':
-    case 'in_progress':
-      return { type: 'info', text: t('dashboard.etl.running') };
-    default:
-      return { type: 'stopped', text: t('dashboard.etl.noExecution') };
-  }
-}
+import type { UsageResponse, AccountUsageResponse } from '../types';
+import { etlStatusDisplay } from '../utils/etlStatus';
 
 type TabId = 'overview' | 'users' | 'recommendations' | 'planGovernance';
 
@@ -84,7 +65,8 @@ export default function DashboardPage() {
   // ── Shared state ─────────────────────────────────────────────────────────
   const [dateRange, setDateRange] = useState<DateRangePickerProps.Value | null>(DEFAULT_DATE_RANGE);
   const { formattedTime, markUpdated } = useLastUpdated();
-  const [etlStatusDisplay, setEtlStatusDisplay] = useState<EtlStatusDisplay | null>(null);
+  const { status: etlStatus, refresh: refreshEtlStatus } = useEtlStatus();
+  const etlDisplay = etlStatusDisplay(etlStatus);
 
   // ── Overview tab state ────────────────────────────────────────────────────
   const [granularity, setGranularity] = useState<SelectProps.Option>(GRANULARITY_OPTIONS[0]);
@@ -153,11 +135,7 @@ export default function DashboardPage() {
   useEffect(() => {
     fetchAccount();
     fetchUsers();
-
-    get<AppConfig>('/api/config')
-      .then((resp) => setEtlStatusDisplay(mapEtlStatus(resp.etlStatus?.status, t)))
-      .catch(() => {});
-  }, [fetchAccount, fetchUsers, t]);
+  }, [fetchAccount, fetchUsers]);
 
   // ── Export ────────────────────────────────────────────────────────────────
   const handleExport = async (format: string) => {
@@ -212,7 +190,14 @@ export default function DashboardPage() {
                 placeholder={t('account.granularity.placeholder')}
               />
             </div>
-            <Button iconName="refresh" onClick={fetchAccount} loading={accountLoading}>
+            <Button
+              iconName="refresh"
+              loading={accountLoading}
+              onClick={() => {
+                void fetchAccount();
+                void refreshEtlStatus();
+              }}
+            >
               {t('common.refresh')}
             </Button>
           </SpaceBetween>
@@ -269,7 +254,14 @@ export default function DashboardPage() {
               {t('dashboard.filter.overageOnly')}
             </Toggle>
             <SpaceBetween size="xs" direction="horizontal">
-              <Button iconName="refresh" onClick={fetchUsers} loading={usersLoading}>
+              <Button
+                iconName="refresh"
+                loading={usersLoading}
+                onClick={() => {
+                  void fetchUsers();
+                  void refreshEtlStatus();
+                }}
+              >
                 {t('common.refresh')}
               </Button>
               <ButtonDropdown
@@ -297,10 +289,10 @@ export default function DashboardPage() {
         description={formattedTime ? t('common.lastUpdated', { time: formattedTime }) : undefined}
         actions={
           <SpaceBetween size="s" direction="horizontal" alignItems="center">
-            {etlStatusDisplay && (
+            {etlStatus !== undefined && (
               <Link href="/admin" onFollow={(e) => { e.preventDefault(); navigate('/admin'); }}>
-                <StatusIndicator type={etlStatusDisplay.type}>
-                  {etlStatusDisplay.text}
+                <StatusIndicator type={etlDisplay.type}>
+                  {t(etlDisplay.label)}
                 </StatusIndicator>
               </Link>
             )}

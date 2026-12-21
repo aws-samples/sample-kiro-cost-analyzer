@@ -252,7 +252,7 @@ describe('Locale switch integration', () => {
               promptsPrefix: '',
               identityStoreId: '',
               sourceBucketRoleArn: '',
-              etlStatus: null,
+              etlStatus: { status: 'SUCCESS' },
             }),
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           );
@@ -280,6 +280,7 @@ describe('Locale switch integration', () => {
     });
 
     // Locate the "Tier" header and assert it renders the English label.
+    expect(screen.getByText('ETL: Success')).toBeInTheDocument();
     const beforeHeaders = Array.from(
       document.querySelectorAll<HTMLElement>('th'),
     )
@@ -316,6 +317,7 @@ describe('Locale switch integration', () => {
     // Post-switch: the locale flipped and translated headers changed.
     await waitFor(() => {
       expect(i18n.language).toBe('pt-BR');
+      expect(screen.getByText('ETL: Sucesso')).toBeInTheDocument();
     });
 
     const afterHeaders = Array.from(

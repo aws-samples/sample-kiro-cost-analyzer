@@ -10,6 +10,10 @@
 - **Backend** — `GET` requests with a malformed `startDate` or `endDate` now return `400` with error `InvalidDateParameter` instead of silently returning unfiltered data.
 - **Tests** — `dateParams.test.ts` (including a property test over picker value shapes) and `TestDateParamValidation` in `tests/test_backend_handler.py`.
 
+### Fix — ETL execution status
+
+- Fixed the ETL status indicator on the dashboard and in Settings for the uppercase values returned by the ETL. The dashboard also refreshes the status every minute while visible, when returning to the tab, and when selecting Refresh.
+
 ## v3.11.1 — Security scan fixes and demo polish (2026-12-06)
 
 ### Security — Content Security Review scan fixes
