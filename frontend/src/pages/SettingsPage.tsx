@@ -21,6 +21,7 @@ import EtlExecutionHistory from '../components/EtlExecutionHistory';
 import { useAuth } from '../auth/useAuth';
 import { useI18n } from '../i18n/useI18n';
 import { humanize } from '../utils/cronHumanizer';
+import { etlStatusDisplay } from '../utils/etlStatus';
 import type {
   AppConfig,
   EtlStatus,
@@ -40,21 +41,6 @@ const ETL_HISTORY_DAYS = 5;
 // fast-check rather than re-deriving it through full component rendering.
 export function displayValue(value: string): string {
   return value.trim() === '' ? NOT_CONFIGURED_PLACEHOLDER : value;
-}
-
-function etlStatusType(status: string): 'success' | 'error' | 'warning' | 'info' | 'stopped' {
-  switch (status) {
-    case 'success':
-      return 'success';
-    case 'error':
-    case 'failed':
-      return 'error';
-    case 'running':
-    case 'in_progress':
-      return 'info';
-    default:
-      return 'stopped';
-  }
 }
 
 export default function SettingsPage() {
@@ -261,7 +247,7 @@ export default function SettingsPage() {
           </div>
           <div>
             <Box variant="awsui-key-label">{t('settings.etl.status')}</Box>
-            <StatusIndicator type={etlStatusType(etlStatus.status)}>
+            <StatusIndicator type={etlStatusDisplay(etlStatus.status).type}>
               {etlStatus.status || t('settings.etl.statusUnknown')}
             </StatusIndicator>
           </div>

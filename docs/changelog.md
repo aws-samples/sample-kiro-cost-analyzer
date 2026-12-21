@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Fixed the ETL status indicator on the dashboard and in Settings for the uppercase values returned by the ETL. The dashboard also refreshes the status every minute while visible, when returning to the tab, and when selecting Refresh.
+
 ## v3.11.1 — Security scan fixes and demo polish (2026-12-06)
 
 ### Security — Content Security Review scan fixes
