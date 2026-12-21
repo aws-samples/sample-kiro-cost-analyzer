@@ -3,6 +3,12 @@
 > Back to [README](../README.md)
 
 ## Unreleased
+### Fix — absolute date ranges were ignored
+- **Symptom** — picking an absolute range in the date range picker (for example Nov 1 to Nov 30) left the dashboard on the full history. Relative ranges ("Last 30 days") worked.
+- **Cause** — the picker returns absolute values with a time and offset (`2026-11-01T00:00:00-03:00`) and the frontend sent them as-is. The backend parses `YYYY-MM-DD` only and treated anything else as "no date filter", without an error.
+- **Frontend** — `getDateParams` now lives in `frontend/src/utils/dateParams.ts` and replaces four copies (Dashboard, User, Account usage, Prompts). It sends the `YYYY-MM-DD` part of absolute values. `LocalizedDateRangePicker` uses `dateOnly`, since the data is daily.
+- **Backend** — `GET` requests with a malformed `startDate` or `endDate` now return `400` with error `InvalidDateParameter` instead of silently returning unfiltered data.
+- **Tests** — `dateParams.test.ts` (including a property test over picker value shapes) and `TestDateParamValidation` in `tests/test_backend_handler.py`.
 
 ## v3.11.1 — Security scan fixes and demo polish (2026-12-06)
 
